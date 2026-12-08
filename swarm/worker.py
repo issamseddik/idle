@@ -143,6 +143,9 @@ class Worker:
         if a.span:
             req["want_span"] = [int(v) for v in a.span.split(":")]
         req["cache"] = a.cache
+        self.gen = a.gen if a.gen >= 0 else int(os.environ.get("SWARM_GEN", "-1") or -1)
+        if self.gen >= 0:
+            req["gen"] = self.gen
         deadline = time.time() + a.coord_timeout
         while True:
             try:
@@ -150,7 +153,8 @@ class Worker:
             except (OSError, RpcError) as e:
                 if time.time() > deadline:     # stale coord.addr / run over: free the GPU
                     raise SystemExit(f"cannot join the coordinator at {self.coord} ({e}); giving up")
-                if isinstance(e, RpcError) and ("finished" in str(e) or "cannot hold" in str(e)):
+                if isinstance(e, RpcError) and ("finished" in str(e) or "cannot hold" in str(e)
+                                                or "generation" in str(e)):
                     raise SystemExit(f"coordinator refused: {e}")
                 log(f"join failed ({e}); retrying"); time.sleep(5)
                 self.coord = read_coord_addr(a.run_dir) or self.coord
@@ -160,38 +164,25 @@ class Worker:
             break
         self.wid, self.start, self.end = r["wid"], r["start"], r["end"]
         self.hp = r["hparams"]
+        self.gen = r.get("gen", self.gen)
         log(f"joined as {self.wid}: units [{self.start},{self.end}) on {self.info['gpu']} "
-            f"({self.info['mem'] / 1e9:.0f} GB, bf16={self.amp}, ~{self.info['tflops']} TFLOPS)")
-        self.build(r["sources"])
+            f"({self.info['mem'] / 1e9:.0f} GB, bf16={self.amp}, ~{self.info['tflops']} TFLOPS)"
+            + (f", pipeline generation {self.gen}" if self.gen >= 0 else ""))
+        if r.get("standby"):
+            # next pipeline generation: allocate now, receive the training state at the
+            # step boundary when the coordinator switches pipelines (op "handover")
+            self.allocate()
+            self.standby = True
+            log("standby: memory allocated, waiting for the handover of the training state")
+        else:
+            self.build(r["sources"])
 
-    def build(self, sources):
-        t0 = time.time()
+    def allocate(self):
+        """The span directly on the GPU (no full fp32 copy in host RAM) + its optimizers."""
         torch.manual_seed(0)
-        # allocate the span directly on the GPU (no full fp32 copy in host RAM) and
-        # stream every tensor in from its source, one tensor / one unit at a time
         with torch.device("meta"):
             span = Span(self.cfg, self.start, self.end)
-        self.span = span = span.to_empty(device=self.dev)
-        base_units = [u for u in range(self.start, self.end) if sources[str(u)]["kind"] == "base"]
-        if base_units:
-            load_units_from_hf(span, self.args.model_dir, base_units)
-        for u in range(self.start, self.end):
-            src = sources[str(u)]
-            if src["kind"] == "ckpt":
-                load_unit_file(span, u, src["path"])
-        for u in range(self.start, self.end):
-            src = sources[str(u)]
-            if src["kind"] == "peer":
-                if not self.fetch_from_peer(u, src["addr"]):
-                    fb = src.get("fallback")
-                    if fb and fb["kind"] == "ckpt":
-                        load_unit_file(self.span, u, fb["path"])
-                    else:
-                        load_units_from_hf(self.span, self.args.model_dir, [u])
-        kinds = {}
-        for u in range(self.start, self.end):
-            kinds.setdefault(sources[str(u)]["kind"], []).append(u)
-        log(f"weights ready in {time.time() - t0:.0f}s: {kinds}")
+        self.span = span.to_empty(device=self.dev)
         hp = self.hp
         self.opts, self.acc_seqs, self.acc_mb, self.steps = {}, {}, {}, {}
         for u in range(self.start, self.end):
@@ -204,19 +195,170 @@ class Worker:
                     kw["fused"] = True
                 self.opts[u] = torch.optim.AdamW(params, **kw)
             self.acc_seqs[u] = self.acc_mb[u] = self.steps[u] = 0
+
+    def build(self, sources):
+        t0 = time.time()
+        self.allocate()
+        span = self.span
+        # stream every tensor in from its source, one tensor / one unit at a time
+        base_units = [u for u in range(self.start, self.end) if sources[str(u)]["kind"] == "base"]
+        if base_units:
+            load_units_from_hf(span, self.args.model_dir, base_units)
+        for u in range(self.start, self.end):
+            src = sources[str(u)]
+            if src["kind"] == "ckpt":
+                load_unit_file(span, u, src["path"])
+        for u in range(self.start, self.end):
+            src = sources[str(u)]
+            if src["kind"] == "peer":
+                if not self.fetch_state(u, [src["addr"]] + src.get("more", [])):
+                    fb = src.get("fallback")
+                    if fb and fb["kind"] == "ckpt":
+                        load_unit_file(self.span, u, fb["path"])
+                    else:
+                        load_units_from_hf(self.span, self.args.model_dir, [u])
+        kinds = {}
+        for u in range(self.start, self.end):
+            kinds.setdefault(sources[str(u)]["kind"], []).append(u)
+        log(f"weights ready in {time.time() - t0:.0f}s: {kinds}")
         self.ready = True
 
-    def fetch_from_peer(self, u, addr) -> bool:
-        try:
-            _, t, _, nb = rpc(addr, {"op": "get_unit", "u": u, "shard": 0, "n": 0}, timeout=600)
-            with torch.no_grad():
-                for j, p in enumerate(self.span.unit(u).parameters()):
-                    p.copy_(t[f"p{j}"].to(p.device, p.dtype))
-            log(f"unit {u}: weights synced from peer {addr} ({nb / 1e6:.0f} MB)")
-            return True
-        except Exception as e:
-            log(f"unit {u}: peer sync from {addr} failed ({e})")
+    # -------------------------------------------- full training state transfer --
+    def fetch_state(self, u, addrs, merge=False, carry=None) -> bool:
+        """Copy unit u's full training state (fp32 weights, optimizer moments and step,
+        step counter) from the first holder in addrs that answers.
+        merge=True (pipeline switch): average ALL replicas of the unit (weights, moments;
+        the highest step count is kept) so no replica's updates are thrown away.
+        carry: also take the gradient accumulated towards the current step (summed over
+        replicas): the new holder just continues the step.
+        Every tensor goes to the GPU as it arrives (one message per tensor and key, at most
+        ~2 GB for lm_head): host RAM stays at one tensor, GPU memory at what training uses."""
+        carry = merge if carry is None else carry
+        params = list(self.span.unit(u).parameters())
+        t0, n_ok, nb, used = time.time(), 0, 0, []
+        state, gsum, steps, g_seqs, g_mb, keys0 = {}, [None] * len(params), 0, 0, 0, None
+        for addr in addrs:
+            try:
+                m, _, _, _ = rpc(addr, {"op": "get_state", "u": u, "list": True}, timeout=120)
+            except Exception as e:
+                log(f"unit {u}: {addr} unreachable for the state transfer ({type(e).__name__}: {e})")
+                continue
+            if len(m["keys"]) != len(params):
+                log(f"unit {u}: {addr} has {len(m['keys'])} tensors, {len(params)} here"); continue
+            if keys0 is not None and m["keys"] != keys0:
+                continue                                   # a replica that never stepped: not averaged
+            with_grad = carry and m.get("acc_mb", 0) > 0
+            try:
+                for j, keys in enumerate(m["keys"]):
+                    for key in ["param"] + keys + (["grad"] if with_grad and m["grads"][j] else []):
+                        _, t, _, n = rpc(addr, {"op": "get_state", "u": u, "j": j, "key": key}, timeout=900)
+                        nb += n
+                        t = t["t"]
+                        if key == "param":
+                            with torch.no_grad():
+                                if n_ok == 0:
+                                    params[j].copy_(t.to(params[j].device, params[j].dtype))
+                                else:
+                                    params[j].add_(t.to(params[j].device, params[j].dtype))
+                        elif key == "grad":
+                            t = t.to(params[j].device, params[j].dtype)
+                            gsum[j] = t if gsum[j] is None else gsum[j].add_(t)
+                        else:
+                            t = t if t.dim() == 0 else t.to(params[j].device)   # 'step' stays on the CPU
+                            d = state.setdefault(j, {})
+                            if n_ok == 0 or key not in d:
+                                d[key] = t
+                            elif key == "step" or not t.is_floating_point():
+                                d[key] = torch.maximum(d[key], t)
+                            else:
+                                d[key].add_(t)
+            except Exception as e:
+                log(f"unit {u}: state transfer from {addr} failed ({type(e).__name__}: {e})")
+                if n_ok:                                   # half-merged: not usable, the switch is cancelled
+                    return False
+                continue
+            if with_grad:
+                g_seqs, g_mb = g_seqs + m.get("acc_seqs", 0), g_mb + m.get("acc_mb", 0)
+            keys0, steps, n_ok = m["keys"], max(steps, int(m["steps"])), n_ok + 1
+            used.append(addr)
+            if not merge:
+                break
+        if not n_ok:
             return False
+        if n_ok > 1:
+            with torch.no_grad():
+                for p in params:
+                    p.div_(n_ok)
+            for d in state.values():
+                for k, v in d.items():
+                    if k != "step" and v.is_floating_point():
+                        v.div_(n_ok)
+        opt = self.opts[u]
+        sd = opt.state_dict()
+        sd["state"] = state
+        opt.load_state_dict(sd)
+        opt.zero_grad(set_to_none=True)
+        self.steps[u] = steps
+        self.acc_seqs[u] = self.acc_mb[u] = 0
+        if g_mb:
+            for p, g in zip(params, gsum):
+                p.grad = g
+            self.acc_seqs[u], self.acc_mb[u] = g_seqs, g_mb
+            if g_seqs >= self.hp["target_batch"]:          # replicas together completed the step
+                with self.lock:
+                    self._step(u)
+        log(f"unit {u}: training state from {', '.join(used)}{' (replicas averaged)' if n_ok > 1 else ''} "
+            f"(step {self.steps[u]}, {g_seqs} sequences of gradient carried over, {nb / 1e6:.0f} MB, "
+            f"{time.time() - t0:.1f}s)")
+        return True
+
+    def get_state(self, meta):
+        u = meta["u"]
+        if not getattr(self, "ready", False) or not (self.start <= u < self.end):
+            return {"error": "unit not held"}, None
+        with self.lock:
+            params = list(self.span.unit(u).parameters())
+            st = self.opts[u].state
+            if meta.get("list"):
+                keys = [sorted(k for k, v in st.get(p, {}).items() if torch.is_tensor(v)) for p in params]
+                grads = [p.grad is not None for p in params]
+                return {"ok": True, "steps": self.steps[u], "keys": keys, "grads": grads,
+                        "acc_seqs": self.acc_seqs[u], "acc_mb": self.acc_mb[u]}, None
+            p = params[meta["j"]]
+            v = p if meta["key"] == "param" else p.grad if meta["key"] == "grad" else st[p][meta["key"]]
+            return {"ok": True}, {"t": v.detach().float().cpu().clone() if v.is_floating_point()
+                                  else v.detach().cpu().clone()}
+
+    def handover(self, meta):
+        """Standby -> ready: receive the whole span's training state from the old pipeline."""
+        if not getattr(self, "standby", False):
+            return {"error": "not in standby"}, None
+        t0 = time.time()
+        srcs = meta["sources"]
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as ex:      # bounded network / memory
+            ok = dict(zip(range(self.start, self.end),
+                          ex.map(lambda u: self.fetch_state(u, srcs[str(u)], merge=meta.get("merge", True),
+                                                            carry=True),
+                                 range(self.start, self.end))))
+        bad = [u for u, v in ok.items() if not v]
+        if bad:
+            return {"error": f"handover failed for units {bad}"}, None
+        self.progress = meta.get("progress", self.progress)
+        self.standby = False
+        self.ready = True
+        log(f"handover done in {time.time() - t0:.0f}s: units [{self.start},{self.end}) at steps "
+            f"{sorted(set(self.steps.values()))}")
+        return {"ok": True, "s": time.time() - t0, "steps": {str(u): self.steps[u] for u in self.steps}}, None
+
+    def flush(self):
+        """Step the units that hold a partial gradient accumulation (pipeline switch)."""
+        with self.lock:
+            done = [u for u in range(self.start, self.end) if self.acc_mb.get(u)]
+            for u in done:
+                self._step(u)
+            self.cache.clear()
+        return {"ok": True, "flushed": done, "steps": {str(u): self.steps[u] for u in self.steps}}, None
 
     # ------------------------------------------------------------- compute --
     def autocast(self):
@@ -237,6 +379,12 @@ class Worker:
         op = meta["op"]
         if op == "get_unit":
             return self.get_unit(meta)
+        if op == "get_state":
+            return self.get_state(meta)
+        if op == "handover":
+            return self.handover(meta)
+        if op == "flush":
+            return self.flush() if getattr(self, "ready", False) else ({"error": "not ready"}, None)
         if op == "ping":
             return {"ok": True}, None
         if not getattr(self, "ready", False):
@@ -356,7 +504,8 @@ class Worker:
         self.opts[u].zero_grad(set_to_none=True)
         self.acc_seqs[u] = self.acc_mb[u] = 0
         self.steps[u] += 1
-        if self.hp["avg_every"] and self.steps[u] % self.hp["avg_every"] == 0 and self.peers.get(str(u)):
+        if (self.hp["avg_every"] and self.steps[u] % self.hp["avg_every"] == 0 and self.peers.get(str(u))
+                and not getattr(self, "paused", False)):
             threading.Thread(target=self.average_unit, args=(u, self.steps[u]), daemon=True).start()
 
     # ----------------------------------------------------- replica averaging --
@@ -432,11 +581,16 @@ class Worker:
                 if r.get("unknown"):            # coordinator restarted: re-register same span
                     rpc(self.coord, {"op": "join", "addr": self.addr, "host": my_host(),
                                      "rejoin": [self.wid, self.start, self.end],
+                                     "standby": bool(getattr(self, "standby", False)),
                                      "steps": {str(u): self.steps[u] for u in self.steps}, **self.info},
                         timeout=30)
                     continue
                 self.progress = r.get("progress", self.progress)
                 self.peers = r.get("peers", {})
+                self.paused = bool(r.get("pause_avg"))
+                if r.get("retire"):
+                    log(f"pipeline generation {r.get('gen')} took over: retiring, the GPU is released")
+                    self.stop.set(); break
                 if r.get("save"):
                     threading.Thread(target=self.save_units, args=(r["save"], r["ckpt_dir"]),
                                      daemon=True).start()
@@ -500,6 +654,7 @@ def main():
     ap.add_argument("--coord-wait", type=float, default=1200, help="max wait for coord.addr to appear")
     ap.add_argument("--coord-timeout", type=float, default=900, help="give up if the coordinator is unreachable this long")
     ap.add_argument("--threads", type=int, default=0)
+    ap.add_argument("--gen", type=int, default=-1, help="pipeline generation (default: $SWARM_GEN or the current one)")
     args = ap.parse_args()
     if args.threads:
         torch.set_num_threads(args.threads)

@@ -82,6 +82,28 @@ button:hover { border-color: var(--text-secondary); }
 .scroll { overflow-x: auto; }
 .lbl-in { fill: #fff; font-size: 11px; font-weight: 600; pointer-events: none; }
 .toggle { margin-left: auto; }
+nav.tabs { display: flex; gap: 4px; margin: -4px 0 14px; border-bottom: 1px solid var(--border); }
+nav.tabs a { padding: 8px 14px; color: var(--text-secondary); text-decoration: none; font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+nav.tabs a:hover { color: var(--text-primary); }
+nav.tabs a.on { color: var(--text-primary); border-bottom-color: var(--s1); }
+nav.tabs .badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); font-size: 11px; text-align: center; }
+.page[hidden] { display: none !important; }
+.seg { display: flex; height: 10px; border-radius: 3px; overflow: hidden; background: var(--surface-2); min-width: 120px; gap: 2px; }
+.seg > i { display: block; height: 100%; }
+.big-toggle { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.big-toggle .state { font-size: 22px; font-weight: 650; }
+button.primary { background: var(--s1); border-color: var(--s1); color: #fff; padding: 6px 16px; font-size: 13px; font-weight: 600; }
+button.danger { color: var(--critical); }
+button.big { padding: 6px 16px; font-size: 13px; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 16px; }
+.form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+.form input[type=number], .form input[type=text] { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips label { flex-direction: row; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text-primary); cursor: pointer; }
+.note { padding: 8px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; }
+.row3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); margin-bottom: 12px; }
+@media (max-width: 1100px) { .row3 { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -90,8 +112,15 @@ button:hover { border-color: var(--text-secondary); }
     <h1 id="title">Swarm training</h1>
     <span class="pill" id="status"><span class="dot"></span><span>connecting…</span></span>
     <span class="muted" id="meta"></span>
-    <span class="toggle controls"><button id="theme" title="toggle light/dark">◐ theme</button></span>
+    <span class="toggle controls"><span class="muted" id="keyinfo"></span><button id="theme" title="toggle light/dark">◐ theme</button></span>
   </header>
+  <nav class="tabs">
+    <a href="#dashboard" data-page="dashboard">Dashboard</a>
+    <a href="#gpus" data-page="gpus">Free GPUs<span class="badge" id="badge-free">–</span></a>
+    <a href="#control" data-page="control">Control<span class="badge" id="badge-fetch">–</span></a>
+  </nav>
+
+  <main class="page" id="page-dashboard">
 
   <section class="grid kpis" id="kpis"></section>
 
@@ -125,6 +154,93 @@ button:hover { border-color: var(--text-secondary); }
       <div class="events" id="events"></div>
     </div>
   </section>
+  </main>
+
+  <!-- ===================== page 2: free GPUs now ===================== -->
+  <main class="page" id="page-gpus" hidden>
+    <section class="grid kpis" id="g-kpis"></section>
+    <div class="note" id="g-note" style="margin-bottom:12px" hidden></div>
+    <section class="grid row2">
+      <div class="card">
+        <h2>Free GPUs by type <span class="muted" style="font-weight:400">· free now on usable nodes (darker = usable by the swarm)</span></h2>
+        <div id="g-types"></div>
+      </div>
+      <div class="card">
+        <h2>Your Slurm limits</h2>
+        <div id="g-limits"></div>
+        <h2 style="margin-top:14px">If you press "Harvest now"</h2>
+        <div id="g-plan"></div>
+      </div>
+    </section>
+    <section class="card scroll">
+      <h2>GPU nodes <span class="muted" style="font-weight:400">· bar: <i class="dot" style="background:var(--text-secondary)"></i> used by others · <i class="dot" style="background:var(--s1)"></i> this run · <i class="dot" style="background:var(--good)"></i> free</span>
+        <span class="muted" style="font-weight:400;float:right" id="g-age"></span></h2>
+      <table id="g-nodes"></table>
+    </section>
+  </main>
+
+  <!-- ===================== page 3: control ===================== -->
+  <main class="page" id="page-control" hidden>
+    <div class="note" id="c-keynote" style="margin-bottom:12px" hidden></div>
+    <section class="card" style="margin-bottom:12px">
+      <div class="big-toggle">
+        <div>
+          <div class="muted" style="font-size:12px">Fetching other nodes</div>
+          <div class="state" id="c-state">–</div>
+          <div class="muted" id="c-sub" style="font-size:12px"></div>
+        </div>
+        <button class="primary big" id="c-start">▶ Start fetching nodes</button>
+        <button class="big" id="c-stop">■ Stop fetching nodes</button>
+        <button class="big" id="c-now">⟳ Harvest now</button>
+        <span style="margin-left:auto" class="muted" id="c-exec"></span>
+      </div>
+    </section>
+    <section class="grid row2">
+      <div class="card">
+        <h2>Harvest settings</h2>
+        <div class="form" id="c-form">
+          <label>Check for free GPUs every (s)<input type="number" id="f-interval" min="30" step="30"></label>
+          <label>Max GPUs for this run (0 = all)<input type="number" id="f-max_gpus" min="0"></label>
+          <label>Max GPUs per node (0 = all)<input type="number" id="f-max_per_node" min="0"></label>
+          <label>Your max running jobs (0 = auto)<input type="number" id="f-max_jobs" min="0"></label>
+          <label>Worker job time limit<input type="text" id="f-time" placeholder="2-00:00:00"></label>
+          <label>Only partitions (comma, empty = all)<input type="text" id="f-partitions"></label>
+        </div>
+        <div style="margin:14px 0 6px" class="muted">Never take these GPU types</div>
+        <div class="chips" id="f-exclude"></div>
+        <div style="margin-top:14px" class="controls"><button class="primary" id="c-save">Save settings</button><span class="muted" id="c-saved"></span></div>
+      </div>
+      <div class="card">
+        <h2>Micro-batches in flight</h2>
+        <div class="controls" id="c-inflight"></div>
+        <h2 style="margin-top:16px">Job budget</h2>
+        <div id="c-budget"></div>
+      </div>
+    </section>
+    <section class="card" style="margin-bottom:12px">
+      <h2>Pipeline rotation <span class="muted" style="font-weight:400">· every N training steps, move the training to a NEW pipeline on the GPUs free at that moment, then release the old ones</span></h2>
+      <div class="big-toggle" style="margin-bottom:10px">
+        <div><div class="muted" style="font-size:12px">Now</div><div class="state" id="r-state">–</div><div class="muted" id="r-sub" style="font-size:12px"></div></div>
+        <div class="form" style="flex:1;max-width:620px">
+          <label>Every N steps (0 = off)<input type="number" id="r-every" min="0"></label>
+          <label>Max units per GPU, one per generation ('auto' or e.g. 4,8,12)<input type="text" id="r-caps"></label>
+        </div>
+        <button class="primary" id="r-save">Save</button>
+        <button class="big" id="r-now">⟳ Switch to a new pipeline now</button>
+      </div>
+      <div class="scroll"><table id="r-hist"></table></div>
+    </section>
+    <section class="grid row2">
+      <div class="card scroll">
+        <h2>Slurm jobs of this run <span style="float:right"><button class="danger" id="c-cancelpend">Cancel pending worker jobs</button></span></h2>
+        <table id="c-jobs"></table>
+      </div>
+      <div class="card">
+        <h2>Control log</h2>
+        <div class="events" id="c-log"></div>
+      </div>
+    </section>
+  </main>
 </div>
 <div id="tip"></div>
 
@@ -169,7 +285,8 @@ const slot = (i) => css(`--s${i + 1}`);
 const STATUS = {
   training: ["good", "●"], ready: ["good", "●"], loading: ["warning", "◌"], leaving: ["serious", "↘"],
   waiting: ["warning", "◌"], banned: ["serious", "⊘"], dead: ["critical", "✕"], left: ["serious", "↘"],
-  finished: ["good", "✓"], starting: ["warning", "◌"],
+  finished: ["good", "✓"], starting: ["warning", "◌"], standby: ["warning", "◑"], retired: ["serious", "↘"],
+  rotate: ["good", "⟳"],
 };
 function statusHtml(key, label) {
   const [c, icon] = STATUS[key] || ["warning", "•"];
@@ -304,8 +421,10 @@ function inkOn(hex) {
 function pipeChart(s) {
   const svg = $("#pipe"); clear(svg);
   const U = s.run.n_units, units = s.units;
-  const workers = s.workers.filter((w) => w.status !== "dead" && w.status !== "left");
-  const gone = s.workers.filter((w) => w.status === "dead" || w.status === "left");
+  // retired = the previous pipeline generation: listed in the workers table, not drawn here
+  const goneSt = new Set(["dead", "left"]);
+  const workers = s.workers.filter((w) => !goneSt.has(w.status) && w.status !== "retired");
+  const gone = s.workers.filter((w) => goneSt.has(w.status) && (w.gen ?? 0) === (s.rotation ? s.rotation.gen : 0));
   const rows = workers.concat(gone);
   const m = { l: 120, r: 12, t: 46, b: 8 }, rowH = 24;
   const W = Math.max(svg.parentElement.clientWidth, 38 * 22 + m.l + m.r);
@@ -404,12 +523,28 @@ function kpis(s) {
     tile("Workers", `${k.workers}`, Object.entries(k.gpus).map(([g, n]) => `${n}× ${g.replace(/NVIDIA |-SXM\d?|Tesla |Quadro /g, "")}`).join(", ") || "none alive") +
     `<div class="card kpi"><div class="label">In flight</div><div class="value">${k.inflight}<span class="muted" style="font-size:13px"> / ${k.inflight_limit}</span></div>` +
     `<div class="sub controls"><button data-d="-1">−</button><button data-d="+1">+</button><button data-d="0">auto</button> · ${fmt.n(k.dropped)} dropped</div></div>` +
-    tile("On the wire", fmt.bytes(k.bytes_sent + k.bytes_recv), `trainer ↑ ${fmt.bytes(k.bytes_sent)} · ↓ ${fmt.bytes(k.bytes_recv)}`);
+    tile("On the wire", fmt.bytes(k.bytes_sent + k.bytes_recv), `trainer ↑ ${fmt.bytes(k.bytes_sent)} · ↓ ${fmt.bytes(k.bytes_recv)}`) +
+    pipeTile(s.rotation);
   document.querySelectorAll("#kpis button").forEach((b) => b.onclick = () => {
     const d = b.dataset.d; const cur = s.kpi.inflight_limit;
     const n = d === "0" ? 0 : Math.max(1, cur + Number(d));
-    fetch(`api/set?inflight=${n}`).catch(() => {});
+    setInflight(n);
   });
+}
+
+function rotationLine(r) {
+  if (!r) return "";
+  if (r.state === "provisioning") return `building generation ${r.target} on new GPUs (${fmt.dur(r.since)}) - training goes on`;
+  if (r.state === "draining") return `finishing step ${Math.round(r.barrier / s_tb())} then switching to generation ${r.target}`;
+  if (r.state === "handover") return `copying the training state to generation ${r.target}…`;
+  if (!r.every) return "rotation off";
+  return `next check for new GPUs at step ${r.next_check}`;
+}
+function s_tb() { return (window.__last && window.__last.run.hparams.target_batch) || 1; }
+function pipeTile(r) {
+  if (!r) return "";
+  return `<div class="card kpi"><div class="label">Pipeline generation</div><div class="value">${r.gen}<span class="muted" style="font-size:13px"> · ${r.stages ?? "–"} stage${r.stages === 1 ? "" : "s"} · step ${r.step}</span></div>` +
+    `<div class="sub">${statusHtml(r.state === "idle" ? (r.every ? "ready" : "left") : r.state === "provisioning" ? "standby" : "rotate", rotationLine(r))}</div></div>`;
 }
 
 // ---------- GPU mix (bars by class; colour = identity, label carries it too)
@@ -439,7 +574,7 @@ function table(s) {
     const busy = w.util != null ? w.util : 100 * (w.busy || 0);
     const memf = w.mem_peak && w.mem ? w.mem_peak / w.mem : 0;
     return `<tr><td><span class="dot" style="background:${slot(gpuClass(w.gpu))}"></span> ${w.wid}</td>
-      <td>${statusHtml(st)}</td><td>${(w.gpu || "").replace(/NVIDIA |Tesla |Quadro /g, "")}${w.bf16 ? "" : " <span class='muted'>(fp32)</span>"}</td>
+      <td>${statusHtml(st)} <span class="muted">g${w.gen ?? 0}</span></td><td>${(w.gpu || "").replace(/NVIDIA |Tesla |Quadro /g, "")}${w.bf16 ? "" : " <span class='muted'>(fp32)</span>"}</td>
       <td>${w.host || ""} <span class="muted">${w.partition || ""}</span></td>
       <td class="num">${w.start}–${w.end - 1} <span class="muted">(${w.end - w.start})</span></td>
       <td class="num"><span class="mini"><i style="width:${busy}%"></i></span> ${busy.toFixed(0)}%</td>
@@ -456,7 +591,7 @@ function table(s) {
 function events(s) {
   $("#events").innerHTML = s.events.slice().reverse().map((e) =>
     `<div class="ev"><span class="k">${fmt.time(e.t)}</span><span>${statusHtml(
-      { join: "loading", ready: "ready", dead: "dead", leave: "leaving", fail: "banned", done: "finished", eval: "ready", ckpt: "ready", epoch: "ready", start: "ready", control: "ready", resume: "ready" }[e.kind] || "ready", e.kind)}</span><span>${e.msg.replace(/</g, "&lt;")}</span></div>`).join("");
+      { join: "loading", ready: "ready", dead: "dead", leave: "leaving", fail: "banned", done: "finished", eval: "ready", ckpt: "ready", epoch: "ready", start: "ready", control: "ready", resume: "ready", rotate: "rotate" }[e.kind] || "ready", e.kind)}</span><span>${e.msg.replace(/</g, "&lt;")}</span></div>`).join("");
 }
 
 function render(s) {
@@ -467,7 +602,8 @@ function render(s) {
   $("#status").innerHTML = statusHtml(st, s.run.status);
   $("#meta").textContent = `coordinator ${s.run.coord} · ${s.run.n_units} units · micro-batch ${s.run.mb_seqs}×${s.run.seq} tok · ` +
     `lr ${s.run.hparams.lr} · ${s.run.hparams.nesterov ? "NAdam" : "AdamW"} · batch ${s.run.hparams.target_batch}/unit-step · up ${fmt.dur(s.run.now - s.run.t0)}`;
-  kpis(s); lossChart(s); tputChart(s); pipeChart(s); gpuMix(s); table(s); events(s);
+  if (PAGE === "dashboard") { kpis(s); lossChart(s); tputChart(s); pipeChart(s); gpuMix(s); table(s); events(s); }
+  if (PAGE === "control") renderInflight(s);
 }
 
 async function tick() {
@@ -482,6 +618,223 @@ async function tick() {
 }
 addEventListener("resize", () => window.__last && render(window.__last));
 tick();
+
+// =====================================================================
+// key, routing, pages 2 and 3
+// =====================================================================
+let PAGE = "dashboard";
+const KEY = (() => {
+  const q = new URLSearchParams(location.search).get("key");
+  if (q) { sessionStorage.setItem("swarm-key", q); history.replaceState(null, "", location.pathname + location.hash); }
+  return sessionStorage.getItem("swarm-key") || "";
+})();
+$("#keyinfo").textContent = KEY ? "🔑 control enabled · " : "read-only · ";
+async function post(path, data) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Key": KEY }, body: JSON.stringify(data || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+function setInflight(n) {
+  fetch(`api/set?inflight=${n}`, { headers: { "X-Key": KEY } }).then((r) => { if (!r.ok) flash("in-flight change refused (control key?)"); });
+}
+function flash(msg) { $("#c-saved").textContent = msg; setTimeout(() => { if ($("#c-saved").textContent === msg) $("#c-saved").textContent = ""; }, 5000); }
+const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function route() {
+  PAGE = (location.hash || "#dashboard").slice(1);
+  if (!["dashboard", "gpus", "control"].includes(PAGE)) PAGE = "dashboard";
+  for (const p of ["dashboard", "gpus", "control"]) $(`#page-${p}`).hidden = p !== PAGE;
+  document.querySelectorAll("nav.tabs a").forEach((a) => a.classList.toggle("on", a.dataset.page === PAGE));
+  if (window.__last) render(window.__last);
+  if (window.__cluster) renderCluster(window.__cluster);
+  if (window.__ctl) renderControl(window.__ctl);
+  clusterTick(true); controlTick();
+}
+addEventListener("hashchange", route);
+
+// ---------- page 2: free GPUs
+function shortGpu(g) { return (g || "?").replace(/NVIDIA |-SXM\d?|Tesla |Quadro /g, ""); }
+function renderCluster(c) {
+  window.__cluster = c;
+  if (!c.available) {
+    $("#badge-free").textContent = "?";
+    $("#g-note").hidden = false;
+    $("#g-note").innerHTML = `${statusHtml("waiting", "cluster view unavailable")}: ${esc(c.reason)}<br>Run the viewer on visu01 ` +
+      `(<code>python swarm/serve_dashboard.py --run-dir runs/&lt;run&gt;</code>) or start the coordinator with <code>--coord-local</code>.`;
+    $("#g-kpis").innerHTML = ""; $("#g-types").innerHTML = ""; $("#g-nodes").innerHTML = ""; $("#g-plan").innerHTML = ""; $("#g-limits").innerHTML = "";
+    return;
+  }
+  const nodes = c.nodes, b = c.budget;
+  const free = nodes.reduce((a, n) => a + n.free, 0), usable = nodes.reduce((a, n) => a + n.eligible, 0);
+  const planG = c.plan.reduce((a, p) => a + p.k, 0);
+  $("#badge-free").textContent = free;
+  $("#g-note").hidden = !c.stale_s || c.stale_s < 120;
+  if (c.stale_s >= 120) $("#g-note").innerHTML = `${statusHtml("waiting", "snapshot is " + fmt.dur(c.stale_s) + " old")} - no process able to run Slurm commands is refreshing it`;
+  $("#g-age").textContent = `updated ${fmt.time(c.t)} by ${c.by || "?"}`;
+  const tile = (l, v, sub) => `<div class="card kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  $("#g-kpis").innerHTML =
+    tile("Free GPUs on the cluster", free, `on ${nodes.filter((n) => n.free > 0).length} nodes`) +
+    tile("Usable by the swarm", usable, "right state, partition, GPU type allowed") +
+    tile("New job slots", b.slots == null ? "∞" : b.slots, `${b.running} running + ${b.pending} pending of max ${b.max_jobs ?? "∞"}`) +
+    tile("Would be submitted now", `${planG} GPU${planG === 1 ? "" : "s"}`, `${c.plan.length} job(s)` + (c.left > 0 ? ` · ${c.left} GPU(s) left by limits` : "")) +
+    tile("This run holds", `${c.run_gpus} GPU${c.run_gpus === 1 ? "" : "s"}`, `${c.run_jobs.filter((j) => j.kind === "w").length} worker job(s)`);
+  // by type (bar = free, darker part = usable)
+  const types = {};
+  for (const n of nodes) { const t = shortGpu(n.gpu); types[t] = types[t] || { free: 0, usable: 0, total: 0, cls: gpuClass(n.gpu) }; types[t].free += n.free; types[t].usable += n.eligible; types[t].total += n.total; }
+  const maxF = Math.max(1, ...Object.values(types).map((t) => t.total));
+  $("#g-types").innerHTML = Object.entries(types).sort((a, b) => a[1].cls - b[1].cls).map(([t, v]) =>
+    `<div style="display:grid;grid-template-columns:150px 1fr 90px;gap:10px;align-items:center;margin:6px 0">
+      <span><i class="dot" style="background:${slot(v.cls)}"></i> ${esc(t)}</span>
+      <span class="seg" title="${v.usable} usable, ${v.free} free, ${v.total} total">
+        <i style="width:${100 * v.usable / maxF}%;background:${slot(v.cls)}"></i>
+        <i style="width:${100 * (v.free - v.usable) / maxF}%;background:${slot(v.cls)};opacity:.35"></i></span>
+      <span class="num muted">${v.free} free / ${v.total}</span></div>`).join("");
+  // limits
+  $("#g-limits").innerHTML = `<table>
+    <tr><td>max running jobs</td><td class="num">${b.max_jobs ?? "unlimited / unknown"}</td></tr>
+    <tr><td>max submitted jobs</td><td class="num">${b.max_submit ?? "unlimited / unknown"}</td></tr>
+    <tr><td>max GPUs</td><td class="num">${b.max_gpus ?? "unlimited / unknown"}</td></tr>
+    <tr><td>your jobs now</td><td class="num">${b.running} running · ${b.pending} pending · ${c.other_jobs} not from this run</td></tr>
+    <tr><td>new job slots</td><td class="num"><b>${b.slots ?? "∞"}</b></td></tr></table>
+    <div class="muted" style="margin-top:6px">source: ${esc(b.source.join("; ") || "none found")}</div>` +
+    (b.blocked.length ? `<div class="note" style="margin-top:8px">${b.blocked.map((j) => `${statusHtml("banned", "job " + j.id)} ${esc(j.name)} pends on <b>${esc(j.reason)}</b>`).join("<br>")}</div>` : "");
+  $("#g-plan").innerHTML = c.plan.length ? `<table><tr><th>node</th><th>GPUs</th><th>partition</th><th class="num">time limit</th></tr>` +
+    c.plan.map((p) => `<tr><td>${p.node}</td><td><i class="dot" style="background:${slot(gpuClass(p.gpu))}"></i> ${p.k} × ${esc(shortGpu(p.gpu))}</td><td>${esc(p.partition)}</td><td class="num">${fmt.dur(p.limit_min * 60)}</td></tr>`).join("") + "</table>"
+    : `<span class="muted">nothing: ${b.slots === 0 ? "no job slot left" : usable ? "per-run caps reached" : "no usable free GPU right now"}</span>`;
+  // node table with segmented bars
+  const planned = Object.fromEntries(c.plan.map((p) => [p.node, p.k]));
+  $("#g-nodes").innerHTML = `<tr><th>node</th><th>GPU</th><th>GPUs</th><th class="num">free</th><th class="num">this run</th><th>state</th><th>partition used</th><th class="num">idle CPUs</th><th>note</th></tr>` +
+    nodes.map((n) => {
+      const others = Math.max(0, n.used - n.mine), cls = gpuClass(n.gpu);
+      const note = planned[n.node] ? `<span class="status"><span style="color:var(--good)">▲</span>next harvest takes ${planned[n.node]}</span>` :
+        n.why ? `<span class="muted">${esc(n.why)}</span>` : n.free && !n.eligible ? `<span class="muted">not usable</span>` : "";
+      return `<tr><td>${n.node}</td><td><i class="dot" style="background:${slot(cls)}"></i> ${esc(shortGpu(n.gpu))}</td>
+        <td><span class="seg" style="width:${Math.max(60, n.total * 16)}px" title="${others} used by others, ${n.mine} this run, ${n.free} free">
+          <i style="flex:${others};background:var(--text-secondary);opacity:.45"></i><i style="flex:${n.mine};background:var(--s1)"></i><i style="flex:${n.free};background:var(--good)"></i></span></td>
+        <td class="num">${n.free} / ${n.total}</td><td class="num">${n.mine || ""}</td>
+        <td>${statusHtml(/drain|down|fail|maint/.test(n.state) ? "dead" : /alloc/.test(n.state) ? "leaving" : "ready", n.state)}</td>
+        <td>${esc(n.partition || n.partitions.join(","))}</td><td class="num">${n.cpus_idle}</td><td>${note}</td></tr>`;
+    }).join("");
+  if (PAGE === "control") renderJobs(c);
+}
+let clusterTimer = null;
+async function clusterTick(force) {
+  clearTimeout(clusterTimer);
+  if (PAGE === "gpus" || PAGE === "control" || force) {
+    try { const r = await fetch("api/cluster" + (force ? "?refresh=1" : ""), { cache: "no-store" }); if (r.ok) renderCluster(await r.json()); } catch (e) {}
+  }
+  clusterTimer = setTimeout(() => clusterTick(false), PAGE === "gpus" || PAGE === "control" ? 10000 : 60000);
+}
+
+// ---------- page 3: control
+let formDirty = false;
+document.addEventListener("input", (e) => { if (e.target.closest("#c-form, #f-exclude")) formDirty = true; });
+function renderControl(v) {
+  window.__ctl = v;
+  $("#badge-fetch").textContent = v.enabled ? "ON" : "OFF";
+  $("#badge-fetch").style.color = v.enabled ? "var(--good)" : "var(--text-secondary)";
+  if (PAGE !== "control") return;
+  const now = Date.now() / 1000;
+  $("#c-state").innerHTML = v.done ? statusHtml("finished", "run finished - no more fetching") : v.enabled ? statusHtml("training", "ON") : statusHtml("left", "OFF");
+  $("#c-sub").textContent = v.enabled && !v.done ? `next check ${v.next_harvest > now ? "in " + fmt.dur(v.next_harvest - now) : "now"} · every ${fmt.dur(v.interval)}` +
+    (v.last_harvest ? ` · last ${fmt.time(v.last_harvest)}` : "") + (v.pending_requests ? ` · ${v.pending_requests} request(s) queued` : "")
+    : v.last_harvest ? `last harvest ${fmt.time(v.last_harvest)}` : "the swarm keeps the nodes it has; no new job is submitted";
+  const ex = v.executor;
+  $("#c-exec").innerHTML = ex.alive ? `Slurm actions run by <b>${esc(ex.who)}</b>` :
+    `${statusHtml("dead", "no process can run Slurm commands")}: start <code>serve_dashboard.py</code> or <code>scout.py harvest --loop 300</code> on visu01`;
+  const noKey = !KEY;
+  $("#c-keynote").hidden = !noKey;
+  $("#c-keynote").innerHTML = `${statusHtml("waiting", "read-only")}: to use this page open the link with <code>?key=…</code> from <code>runs/${esc(v.run)}/dashboard.url</code> (or printed by <code>scout.py status</code>).`;
+  $("#c-start").disabled = noKey || v.enabled || v.done; $("#c-stop").disabled = noKey || !v.enabled; $("#c-now").disabled = noKey || v.done;
+  $("#c-save").disabled = noKey; $("#c-cancelpend").disabled = noKey;
+  if (!formDirty) {
+    for (const k of ["interval", "max_gpus", "max_per_node", "max_jobs", "time", "partitions"]) $(`#f-${k}`).value = v[k] ?? "";
+    // values are the RAW Slurm GPU names (what scout matches), labels the short ones
+    const types = new Set(GPU_CHIPS);
+    for (const n of (window.__cluster?.nodes || [])) if (n.gpu) types.add(n.gpu);
+    for (const t of v.exclude_gpus) types.add(t);
+    $("#f-exclude").innerHTML = [...types].sort((a, b) => gpuClass(a) - gpuClass(b)).map((t) =>
+      `<label><i class="dot" style="background:${slot(gpuClass(t))}"></i><input type="checkbox" value="${esc(t)}" ${v.exclude_gpus.includes(t) ? "checked" : ""}> ${esc(shortGpu(t))}</label>`).join("");
+  }
+  $("#c-log").innerHTML = v.log.slice().reverse().map((e) => `<div class="ev"><span class="k">${fmt.time(e.t)}</span><span>${statusHtml(
+    { start: "training", stop: "left", harvest: "ready", release: "leaving", error: "dead", request: "loading", settings: "ready" }[e.kind] || "ready", e.kind)}</span><span>${esc(e.msg)}</span></div>`).join("")
+    || `<span class="muted">nothing yet</span>`;
+  if (window.__cluster) renderJobs(window.__cluster);
+  renderRotation(v);
+}
+const GPU_CHIPS = ["P5000", "P100-SXM2-16GB", "P6000", "V100-SXM2-16GB", "V100-SXM2-32GB", "RTX"];
+function renderJobs(c) {
+  if (!c.available) { $("#c-jobs").innerHTML = `<tr><td class="muted">cluster view unavailable</td></tr>`; $("#c-budget").innerHTML = ""; return; }
+  const b = c.budget;
+  $("#c-budget").innerHTML = `<div class="kpi"><div class="value">${b.slots ?? "∞"}<span class="muted" style="font-size:13px"> new job slot(s)</span></div>
+    <div class="sub">${b.running} running + ${b.pending} pending of max ${b.max_jobs ?? "∞"} running jobs (all your jobs count)</div>
+    <div class="bar"><i style="width:${b.max_jobs ? 100 * Math.min(1, (b.running + b.pending) / b.max_jobs) : 0}%"></i></div></div>`;
+  $("#c-jobs").innerHTML = `<tr><th>job</th><th>role</th><th>state</th><th>node</th><th class="num">GPUs</th><th>partition</th><th class="num">elapsed</th><th class="num">left</th><th></th></tr>` +
+    (c.run_jobs.map((j) => `<tr><td>${j.id}</td><td>${j.kind === "coord" ? "coordinator" : "workers"}</td>
+      <td>${statusHtml(j.state === "RUNNING" ? "ready" : j.state === "PENDING" ? "loading" : "leaving", j.state.toLowerCase() + (j.state === "PENDING" && j.reason ? " (" + esc(j.reason) + ")" : ""))}</td>
+      <td>${esc(j.node || "")}</td><td class="num">${j.gpus || ""}</td><td>${esc(j.partition)}</td><td class="num">${esc(j.used || "")}</td><td class="num">${esc(j.left || "")}</td>
+      <td>${j.kind === "w" ? `<button class="danger" data-release="${j.id}" ${KEY ? "" : "disabled"}>${j.state === "PENDING" ? "cancel" : "release"}</button>` : ""}</td></tr>`).join("")
+      || `<tr><td colspan="9" class="muted">no Slurm job for this run</td></tr>`);
+  document.querySelectorAll("[data-release]").forEach((btn) => btn.onclick = async () => {
+    const id = btn.dataset.release;
+    if (!confirm(`Release job ${id}? Its workers save the units only they hold, then leave the swarm and free their GPUs. The node is then not re-taken by harvesting for 2 h.`)) return;
+    try { renderControl(await post("api/control/release", { job: id })); flash(`release of ${id} requested`); } catch (e) { flash("refused: " + e.message); }
+  });
+}
+function renderInflight(s) {
+  const k = s.kpi;
+  $("#c-inflight").innerHTML = `<span style="font-size:20px;font-weight:650">${k.inflight}</span><span class="muted">/ ${k.inflight_limit} ${s.run.coord ? "" : ""}</span>
+    <button data-d="-1" ${KEY ? "" : "disabled"}>−</button><button data-d="+1" ${KEY ? "" : "disabled"}>+</button><button data-d="0" ${KEY ? "" : "disabled"}>auto</button>
+    <span class="muted">more in flight = GPUs busier, gradients a bit staler</span>`;
+  document.querySelectorAll("#c-inflight button").forEach((b) => b.onclick = () => {
+    const d = b.dataset.d; setInflight(d === "0" ? 0 : Math.max(1, k.inflight_limit + Number(d)));
+  });
+}
+async function act(path, data, msg) {
+  try { renderControl(await post(path, data)); flash(msg); clusterTick(true); } catch (e) { flash("refused: " + e.message); }
+}
+$("#c-start").onclick = () => act("api/control/set", { enabled: true }, "fetching started");
+$("#c-stop").onclick = () => act("api/control/set", { enabled: false }, "fetching stopped (the swarm keeps its current nodes)");
+$("#c-now").onclick = () => act("api/control/harvest_now", {}, "harvest requested (runs within ~5 s)");
+$("#c-cancelpend").onclick = () => { if (confirm("Cancel all PENDING worker jobs of this run?")) act("api/control/cancel_pending", {}, "cancel of pending jobs requested"); };
+$("#c-save").onclick = async () => {
+  const d = { interval: +$("#f-interval").value || 300, max_gpus: +$("#f-max_gpus").value || 0, max_per_node: +$("#f-max_per_node").value || 0,
+    max_jobs: +$("#f-max_jobs").value || 0, time: $("#f-time").value || "2-00:00:00", partitions: $("#f-partitions").value.trim(),
+    exclude_gpus: [...document.querySelectorAll("#f-exclude input:checked")].map((i) => i.value) };
+  formDirty = false;
+  await act("api/control/set", d, "settings saved");
+};
+let rotDirty = false;
+document.addEventListener("input", (e) => { if (e.target.id === "r-every" || e.target.id === "r-caps") rotDirty = true; });
+function renderRotation(v) {
+  const r = window.__last && window.__last.rotation;
+  if (!rotDirty) { $("#r-every").value = v.rotate_every; $("#r-caps").value = v.rotate_caps; }
+  $("#r-save").disabled = !KEY; $("#r-now").disabled = !KEY || v.done || (r && r.state !== "idle");
+  if (!r) { $("#r-state").textContent = "–"; $("#r-sub").textContent = "needs the coordinator's state"; $("#r-hist").innerHTML = ""; return; }
+  $("#r-state").innerHTML = `generation ${r.gen} <span class="muted" style="font-size:14px">· ${r.stages ?? "–"} stages · step ${r.step}</span>`;
+  $("#r-sub").innerHTML = statusHtml(r.state === "idle" ? (r.every ? "ready" : "left") : "rotate", rotationLine(r)) + (r.msg ? ` · last check: ${esc(r.msg)}` : "");
+  $("#r-hist").innerHTML = `<tr><th>generation</th><th class="num">from step</th><th>GPUs</th><th class="num">stages</th><th class="num">max units/GPU</th>
+    <th class="num">waited for GPUs</th><th class="num">finishing the step</th><th class="num">training stopped</th><th class="num">old workers released</th><th>at</th></tr>` +
+    (r.hist.slice().reverse().map((h) => `<tr><td>${h.gen}</td><td class="num">${h.step}</td>
+      <td>${Object.entries(h.gpus).map(([g, n]) => `<i class="dot" style="background:${slot(gpuClass(g))}"></i>${n}× ${esc(shortGpu(g))}`).join(" ")}</td>
+      <td class="num">${h.stages}</td><td class="num">${h.cap}</td><td class="num">${fmt.dur(h.wait_s)}</td><td class="num">${(h.drain_s ?? 0).toFixed(1)} s</td>
+      <td class="num"><b>${h.pause_s.toFixed(1)} s</b></td><td class="num">${h.old_workers}</td><td>${fmt.time(h.t)}</td></tr>`).join("")
+      || `<tr><td colspan="10" class="muted">no rotation yet</td></tr>`);
+}
+$("#r-save").onclick = async () => {
+  rotDirty = false;
+  await act("api/control/set", { rotate_every: +$("#r-every").value || 0, rotate_caps: ($("#r-caps").value || "auto").trim() }, "rotation settings saved");
+};
+$("#r-now").onclick = () => act("api/control/rotate_now", {}, "switch requested: the coordinator checks the free GPUs now");
+let ctlTimer = null;
+async function controlTick() {
+  clearTimeout(ctlTimer);
+  try { const r = await fetch("api/control", { cache: "no-store" }); if (r.ok) renderControl(await r.json()); } catch (e) {}
+  ctlTimer = setTimeout(controlTick, PAGE === "control" ? 2000 : 15000);
+}
+route();
+
 </script>
 </body>
 </html>

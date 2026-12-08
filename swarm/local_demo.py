@@ -49,7 +49,15 @@ def main():
     ap.add_argument("--latency-ms", type=float, default=0)
     ap.add_argument("--max-rows", type=int, default=0, help="stop training after N sequences")
     ap.add_argument("--slow-ms", type=float, default=80, help="one worker is this much slower per request")
+    ap.add_argument("--inflight", type=int, default=0, help="micro-batches in flight (0 = auto; 1 = serial, deterministic)")
+    ap.add_argument("--rotate-every", type=int, default=0,
+                    help="pipeline generations: every N steps move to a new pipeline (disables the kill/join test)")
+    ap.add_argument("--rotate-pool", default="local:2:6", help="simulated free GPUs at each check: local:LO:HI")
+    ap.add_argument("--rotate-caps", default="2,3,4", help="max units per worker, one picked per generation")
+    ap.add_argument("--rotate-extra", default="", help="more coordinator args for the rotation (e.g. '--rotate-merge best')")
     args = ap.parse_args()
+    if args.rotate_every:
+        args.kill_at = args.join_at = 10 ** 9
 
     os.makedirs(args.work, exist_ok=True)
     model = os.path.join(args.work, "tiny_model")
@@ -75,7 +83,9 @@ def main():
         "--http-port", str(args.http_port), "--mb-seqs", "2", "--target-batch", "8", "--lr", "3e-3",
         "--warmup", "5", "--max-units", str(args.max_units), "--eval-every", "200", "--eval-rows", "16",
         "--ckpt-every", "45", "--epochs", "1", "--max-rows", str(args.max_rows), "--ttl", "5", "--ban-s", "8", "--hop-ms", "5",
-        "--mbps", str(args.mbps), "--latency-ms", str(args.latency_ms), "--threads", "2", "--linger", "5"])
+        "--mbps", str(args.mbps), "--latency-ms", str(args.latency_ms), "--threads", "2", "--linger", "5", "--inflight", str(args.inflight),
+        *(["--rotate-every", str(args.rotate_every), "--rotate-pool", args.rotate_pool, "--rotate-caps", args.rotate_caps,
+           "--rotate-local-args", "--threads 2", "--rotate-grace", "10", *args.rotate_extra.split()] if args.rotate_every else [])])
     time.sleep(3)
 
     def start_worker(i, slow=0.0):
@@ -130,10 +140,21 @@ def main():
             print(f"{el:5.0f}s loss {k['loss_ema'] if k['loss_ema'] is None else round(k['loss_ema'], 3)} "
                   f"eval {k['eval']} tok/s {k['tok_s']:.0f} inflight {k['inflight']}/{k['inflight_limit']} "
                   f"dropped {k['dropped']} | {s['run']['status'][:40]} | live {live}", flush=True)
+            if args.rotate_every:
+                r = s["rotation"]
+                print(f"       step {r['step']} gen {r['gen']} stages {r['stages']} rotation {r['state']}"
+                      f"{' -> gen ' + str(r['target']) if r['target'] else ''} next check @ step {r['next_check']}", flush=True)
     finally:
         for p in procs.values():
             if p.poll() is None:
                 p.terminate()
+        # workers started by the coordinator's rotation pool
+        out = subprocess.run(["pgrep", "-f", f"worker.py --run-dir {run} "], capture_output=True, text=True).stdout
+        for pid in out.split():
+            try:
+                os.kill(int(pid), signal.SIGTERM)
+            except (ProcessLookupError, ValueError):
+                pass
         time.sleep(2)
         for p in procs.values():
             if p.poll() is None:

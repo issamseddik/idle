@@ -32,9 +32,9 @@ gives each GPU what fits:
 | H200 | bf16 | 37 (capped) |
 
 ## How "use what is available" works
-1. **scout.py** reads `sinfo` (Gres − GresUsed − our pending jobs, skipping
-   down/drain/alloc nodes), and submits **one job per free GPU**, pinned to the node
-   and to its partition with the longest time limit. With `--loop` it keeps doing
+1. **scout.py** reads `scontrol` (CfgTRES − AllocTRES GPUs − our pending jobs, skipping
+   down/drain/alloc nodes), and submits **one job per node with all its free GPUs** (within your
+   job limits), pinned to the node and to its partition with the longest time limit. With `--loop` it keeps doing
    it: GPUs freed during training join the run. Pending jobs that did not start
    in 15 min are cancelled (someone else got the GPU).
 2. A worker that starts **joins**: the coordinator gives it the span `[a, b)` that
@@ -57,6 +57,80 @@ gives each GPU what fits:
    its Slurm time limit (`--signal=USR1@300`), or on `scancel`, a worker saves the
    units nobody else holds, then leaves cleanly.
 
+## Pipeline rotation (simulating compute that comes and goes)
+
+With `--coord-args "--rotate-every 10"`, the training moves to a **new pipeline** every 10 training steps
+(1 step = `target_batch` sequences = one optimizer step of every unit):
+
+1. At step 10 the coordinator looks at the free GPUs. **Not enough** to hold all 38 units: it keeps the
+   current pipeline and checks again at every following step. **Enough:** it submits them as
+   *generation g+1*, and generation g **keeps training** while they start.
+2. The new workers join in *standby*. They get spans planned for the **new** pipeline: its own split and
+   its own number of stages, depending on the new GPUs (with `--rotate-caps 4,8,12` each generation also
+   picks a different max-units-per-GPU, so the depth changes even on the same hardware). They allocate
+   memory but take no weights yet.
+3. When the new generation covers every unit, dispatching stops at the **next step boundary**. The
+   in-flight micro-batches finish.
+4. **Handover:** each new worker copies the full training state of its units (fp32 weights, AdamW moments
+   and step, step counters, and the gradient accumulated so far towards the current step) from the old
+   workers, all in parallel. A unit that had several replicas gets their average (their accumulated
+   gradients are summed), so no replica's work is lost. This is exact: tested bitwise on CPU against an uninterrupted optimizer.
+5. **Switch:** generation g+1 trains; generation g is retired, its Slurm jobs end and the GPUs go back to
+   the cluster. The next 10 steps count from here.
+
+If the new generation is not complete after `--rotate-wait` (30 min), or a handover fails, the rotation is
+cancelled (its pending jobs are removed) and generation g just goes on. Nothing is lost. After a cancel
+the next try waits N steps; when there are simply not enough free GPUs, it checks again at every step.
+
+**Measured on the CPU demo:**
+- **Exactness.** With one micro-batch in flight and no replicas, a run that switched pipeline 8 times
+  gave exactly the same loss on all 197 micro-batches as a run that never switched.
+- **With replicas.** When some units are held by 2+ GPUs, the switch merges the replicas: by default it
+  averages them (`--rotate-merge avg`); `best` keeps only the most advanced one, and measured clearly
+  worse. Merging changes the trajectory. In the demo (lr 3e-3, rotation every 10 steps), loss was
+  0.1-0.5 higher during the first ~400 sequences, then the curves met.
+- **Cost of a switch.** Finishing the current step took 5-10 s. Training stopped 0.3-3 s for the state
+  copy (tiny model).
+
+```bash
+python swarm/scout.py start --run r1 --coord-local --coord-args "--rotate-every 10"
+python swarm/scout.py start --run r1 --coord-local --coord-args "--rotate-every 10 --rotate-caps 6,10,22"
+```
+- Control page, **Pipeline rotation** card: change N (0 = off) or the caps live, "Switch to a new pipeline
+  now", and the history (GPUs, stages, time spent waiting for GPUs, time spent finishing the step,
+  **time training was stopped**). The Dashboard shows the generation, the number of stages and the step.
+- Periodic fetching is off in rotation mode (it would take the free GPUs first), so don't pass `--loop`.
+- **Job slots.** Old and new generations overlap until the switch, so each generation, generation 0 at
+  `start` included, takes only the **fewest nodes that hold the whole model** (all their free GPUs, one
+  job per node). That leaves job slots for the next generation. With the default max 12 units per GPU,
+  the 8B needs 4 GPUs. One node of 4+ A100/H100/H200 is enough; one P5000 node is not (8 x 3 = 24 < 38
+  units, 16 GB in fp32), so with P5000s alone a generation needs 2 nodes = 2 job slots.
+- **Smoke test first:** `python swarm/scout.py start --run rot1 --coord-local --max-gpus 8 --time 01:00:00
+  --coord-args "--rotate-every 2 --max-rows 256 --eval-every 100000"`, then watch the Control page.
+  Stop it with `scout.py stop --run rot1`.
+- **Not tested yet:** on GPUs (fused AdamW keeps its `step` on the GPU, a path the CPU tests don't
+  exercise), the real 8B state-copy time, and the host/GPU memory peak during a handover. Each tensor
+  is streamed straight to the GPU, so the peak should stay at about what training itself uses.
+- Timing on the 8B: one step is 32 x 2048 tokens, i.e. seconds to a minute depending on the GPUs. The new
+  generation's queue time, CUDA start and benchmark take minutes but overlap with training. What stops
+  training is the state copy: about 16 B/parameter, 96 GB in total, spread over all the new workers in
+  parallel. That is roughly 1-3 min on 10 Gb/s links, much less on InfiniBand.
+- Try it on one machine: `python swarm/local_demo.py --rotate-every 10` (random 2-6 simulated free GPUs
+  at each check, max units 2/3/4 per generation).
+
+## Job limits (AssocMaxJobsLimit)
+The cluster limits the number of jobs per user, not the number of GPUs. So scout submits **one job per node
+holding all its free GPUs**, with one worker process per GPU inside the job. A free 8×H200 node therefore
+costs a single job slot.
+- **Where the budget comes from:** `sacctmgr` (association + QOS: MaxJobs, MaxSubmit, MaxTRES `gres/gpu`), or
+  `--max-jobs N`. If any of your jobs pends with a `*MaxJobs*` reason, what you are running now is taken as
+  the limit.
+- **What counts:** all your jobs, not only the swarm's.
+- **Which nodes get the slots:** when slots are scarce, the nodes bringing the most compute (free GPUs × GPU
+  speed) are chosen first.
+- **Checking:** `scout.py inventory` prints your limits and slots.
+- **Saving a slot:** `start --coord-local` runs the coordinator on the login node instead of in a job.
+
 ## Files
 | file | role |
 |---|---|
@@ -66,8 +140,10 @@ gives each GPU what fits:
 | `coordinator.py` | registry, planner, router, trainers, eval, checkpoints, dashboard HTTP |
 | `worker.py` | one GPU, one span; fwd / bwd (recompute) / per-unit AdamW / gossip averaging / save |
 | `scout.py` | GPU harvesting on Slurm (inventory, start, harvest --loop, status, stop) |
-| `dashboard.html` | the live platform (served by the coordinator) |
-| `serve_dashboard.py` | the same dashboard from `state.json`, without reaching the coordinator |
+| `dashboard.html` | the live platform, 3 pages: Dashboard · Free GPUs · Control |
+| `rotation.py` | pipeline generations: GPU pools (Slurm / local test), "enough GPUs?" check, stage count |
+| `control.py` | the Free GPUs / Control pages: cluster snapshot, start/stop fetching nodes, release jobs |
+| `serve_dashboard.py` | the same 3 pages from `state.json` on visu01, without reaching the coordinator |
 | `export_hf.py` | per-unit checkpoints → a normal HF model folder |
 | `local_demo.py` | the whole system on one CPU machine (tiny model, kill + join) |
 | `slurm/*.slurm` | coordinator, worker, and the 4×H100 smoke test |
@@ -115,18 +191,33 @@ python swarm/scout.py start --run r1 --loop 300          # coordinator + all fre
 # useful options: --exclude-gpus P5000,P100   --max-gpus 24   --coord-args "--epochs 2 --lr 1e-5"
 python swarm/scout.py status --run r1                    # jobs + dashboard address
 ```
-`start --loop` keeps running. Put it in `tmux`/`screen`, or stop it and run `harvest --run r1 --loop 300` later.
+`start --loop` keeps running and follows the Control page. Put it in `tmux`/`screen`. You can also leave it out
+and keep `serve_dashboard.py` running on visu01 instead: that also executes the Control page.
 
-**4. Live dashboard.** The coordinator serves it on port 8080 of its node (see `runs/r1/dashboard.url`).
-- From your laptop: `ssh -N -L 8080:<coordinator-node>:8080 iseddik@<login>` then open http://localhost:8080/
-- Or anywhere that sees the shared home: `python swarm/serve_dashboard.py --run-dir runs/r1` (read-only)
+**4. Live dashboard: 3 pages.** `scout.py status --run r1` prints the address and the ssh tunnel to use.
+The link ends in `?key=...`, the control key from `runs/r1/control.key` (mode 600). Only a browser that
+opened the link **with** the key can change anything; without it the pages are read-only. Keep the link
+private: anyone on the network who has it can submit or cancel your jobs.
+- Coordinator's own server: `ssh -N -L 8080:<coordinator-node>:<port> iseddik@factoryia`, then `http://localhost:8080/?key=...`
+- Or on visu01: `python swarm/serve_dashboard.py --run-dir runs/r1`, then
+  `ssh -N -L 8080:127.0.0.1:8080 iseddik@factoryia` and open the URL it prints.
 
-It shows:
-- progress / ETA, train and eval loss, tokens/s;
-- the **pipeline map**: one bar per worker over the units it holds, the micro-batches moving forward ● and backward ○, GPU busy, dead workers;
-- per-worker GPU, memory, fwd/bwd ms, staleness, optimizer steps, network rates;
-- the event log (joins, deaths, bans, re-queues, checkpoints, evals);
-- a live control of the number of micro-batches in flight.
+| page | what is on it |
+|---|---|
+| **Dashboard** (`#dashboard`) | progress / ETA, train and eval loss, tokens/s; the **pipeline map** (one bar per worker over its units, micro-batches going forward ● and back ○, GPU busy); per-worker table; event log |
+| **Free GPUs** (`#gpus`) | every GPU node: used by others / this run / free, state, the partition that would be used, why a free GPU is not usable; free GPUs by type; your Slurm limits and job slots; **what "Harvest now" would submit** (refreshed every 10 s) |
+| **Control** (`#control`) | **▶ Start / ■ Stop fetching nodes**, ⟳ Harvest now; settings (interval, max GPUs, max per node, GPU types to never take, partitions, job time limit); micro-batches in flight; the run's Slurm jobs with **release** buttons (the workers save their sole units, then leave) and "cancel pending"; the control log |
+
+*Stop fetching* only stops asking for **new** nodes: the swarm keeps the GPUs it has. To shrink it,
+*release* jobs one by one: a released node is not re-taken by harvesting for 2 h (the Free GPUs page says
+so). To end the run, `scout.py stop`. A process other than the coordinator submits workers only while the
+coordinator answers, so a crashed run never keeps collecting GPUs.
+
+All settings live in `runs/r1/harvest.json`. Exactly one process talks to Slurm, the first of these that
+is alive: the coordinator, `serve_dashboard.py` on visu01, or `scout.py harvest --loop` on visu01. The
+others step aside while its heartbeat is fresh, and one of them takes over about 90 s after it stops. The
+"Slurm actions run by ..." line on the Control page says which process it is. `start --loop 300` begins
+with fetching **ON**; plain `start` begins with fetching OFF, so you switch it on from the page.
 
 **5. Stop / resume / export:**
 ```bash

@@ -45,6 +45,7 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import RpcError, atomic_write_json, maybe_netsim, my_host, rpc, serve  # noqa: E402
+from rotation import chain_stages
 from model import MCfg, fit_span, unit_flops_weight, unit_params  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -124,6 +125,13 @@ class Coordinator:
                             warmup=args.warmup, min_lr_frac=args.min_lr_frac, target_batch=args.target_batch,
                             avg_every=args.avg_every, n_shards=args.n_shards, nesterov=args.nesterov)
         self.metrics_f = open(os.path.join(args.run_dir, "metrics.jsonl"), "a")
+        # pipeline generations (rotation.py)
+        assert args.target_batch % args.mb_seqs == 0, "--target-batch must be a multiple of --mb-seqs"
+        self.gen = 0
+        self.gen_counter = 0              # every attempt gets a new number: jobs of a cancelled one are refused
+        self.barrier = None               # stop dispatching past this many sequences (pipeline switch)
+        self.rot = {"state": "idle", "next_check": args.rotate_every, "target": None, "msg": "", "hist": [],
+                    "t": 0.0, "cap": None, "expected": 0, "now_t": 0.0}
         self._resume()
 
     # ------------------------------------------------------------ persistence --
@@ -172,15 +180,16 @@ class Coordinator:
     def holders(self, u, include_loading=False, exclude=None):
         return [w for w in self.live(include_loading) if w["start"] <= u < w["end"] and w["wid"] != exclude]
 
-    def assign_span(self, mem, act_bytes, speed):
-        """Pick [a, b) maximizing the marginal value of this worker's compute."""
+    def assign_span(self, mem, act_bytes, speed, pool=None, cap=None):
+        """Pick [a, b) maximizing the marginal value of this worker's compute.
+        pool: the workers whose coverage counts (default: the current pipeline)."""
         cov = [0.0] * self.U
-        for w in self.live(include_loading=True):
+        for w in (self.live(include_loading=True) if pool is None else pool):
             for u in range(w["start"], w["end"]):
                 cov[u] += w["speed"]
         best = None
         for a in range(self.U):
-            b = fit_span(self.cfg, a, mem, self.micro_tokens, self.args.worker_cache, self.args.max_units,
+            b = fit_span(self.cfg, a, mem, self.micro_tokens, self.args.worker_cache, cap or self.args.max_units,
                          act_bytes=act_bytes)
             if b == a:
                 continue
@@ -201,8 +210,9 @@ class Coordinator:
             ck_src = {"kind": "ckpt", "path": ck["path"]} if ck and os.path.exists(ck["path"]) else None
             hs = self.holders(u, exclude=exclude)
             if hs:
-                best = max(hs, key=lambda w: w["stats"].get("steps", {}).get(str(u), 0))
-                src[str(u)] = {"kind": "peer", "addr": best["addr"], "fallback": ck_src or {"kind": "base"}}
+                hs = sorted(hs, key=lambda w: -w["stats"].get("steps", {}).get(str(u), 0))
+                src[str(u)] = {"kind": "peer", "addr": hs[0]["addr"], "more": [w["addr"] for w in hs[1:3]],
+                               "fallback": ck_src or {"kind": "base"}}
             elif ck_src:
                 src[str(u)] = ck_src
             else:
@@ -213,13 +223,33 @@ class Coordinator:
         with self.lock:
             if req.get("rejoin"):
                 wid, a, b = req["rejoin"]
-                self._add_worker(wid, req, a, b, status="ready")
+                # a standby worker lost its rotation with the old coordinator: retire it
+                self._add_worker(wid, req, a, b, status="retired" if req.get("standby") else "ready")
                 self.event("join", f"{wid} re-registered after coordinator restart: units [{a},{b})")
                 return {"ok": True, "wid": wid}, None
             if self.done:
                 return {"error": "training finished"}, None
             act_bytes = 2 if req.get("bf16") else 4
             speed = max(0.1, float(req.get("tflops", 1.0)))
+            gen = req.get("gen")
+            if gen is not None and gen != self.gen:
+                R = self.rot
+                if R["state"] != "provisioning" or gen != R["target"]:
+                    return {"error": f"pipeline generation {gen} is over or was cancelled "
+                                     f"(current generation {self.gen})"}, None
+                pool = [w for w in self.workers.values() if w.get("gen") == gen and w["status"] == "standby"]
+                span = self.assign_span(int(req["mem"]), act_bytes, speed, pool=pool, cap=R["cap"])
+                if span is None:
+                    return {"error": f"{req.get('gpu')} ({req['mem'] / 1e9:.0f} GB) cannot hold any unit"}, None
+                a, b = span
+                self.n_joined += 1
+                wid = f"w{self.n_joined:03d}"
+                self._add_worker(wid, req, a, b, status="standby")
+                self.workers[wid]["gen"] = gen
+                self.event("join", f"{wid} {req.get('gpu')} on {req.get('host')} joins pipeline generation {gen} "
+                                   f"(standby) -> units [{a},{b}) = {unit_name(self.cfg, a)}..{unit_name(self.cfg, b - 1)}")
+                return {"ok": True, "wid": wid, "start": a, "end": b, "standby": True, "gen": gen,
+                        "hparams": self.hparams}, None
             if req.get("want_span"):
                 a, b = req["want_span"]
             else:
@@ -234,7 +264,8 @@ class Coordinator:
             names = f"{unit_name(self.cfg, a)}..{unit_name(self.cfg, b - 1)}"
             self.event("join", f"{wid} {req.get('gpu')} on {req.get('host')} ({req.get('partition') or '-'}) "
                                f"-> units [{a},{b}) = {names}")
-            return {"ok": True, "wid": wid, "start": a, "end": b, "sources": src, "hparams": self.hparams}, None
+            return {"ok": True, "wid": wid, "start": a, "end": b, "sources": src, "hparams": self.hparams,
+                    "gen": self.gen}, None
 
     def _add_worker(self, wid, req, a, b, status):
         speed = max(0.1, float(req.get("tflops", 1.0)))
@@ -248,7 +279,7 @@ class Coordinator:
             "start": a, "end": b, "status": status, "joined": time.time(), "last_hb": time.time(),
             "stats": {"steps": req.get("steps", {})}, "ms_pw": guess, "inflight": 0, "done_mb": 0,
             "rate_in": 0.0, "rate_out": 0.0, "fails": 0, "hist": deque(maxlen=120),
-            "cache": int(req.get("cache", self.args.worker_cache))}
+            "cache": int(req.get("cache", self.args.worker_cache)), "gen": self.gen}
 
     def on_hb(self, req):
         with self.lock:
@@ -279,8 +310,12 @@ class Coordinator:
                 if prev is None or prev.get("time", 0) < t_saved:
                     self.ckpt_index[u] = {"steps": steps, "time": t_saved, "path": path, "by": w["wid"]}
             reply = {"ok": True, "progress": self.rows_done / max(1, self.total_rows),
-                     "peers": {str(u): [h["addr"] for h in self.holders(u, exclude=w["wid"])]
-                               for u in range(w["start"], w["end"])}}
+                     "peers": {} if w["status"] != "ready" else
+                     {str(u): [h["addr"] for h in self.holders(u, exclude=w["wid"])]
+                      for u in range(w["start"], w["end"])},
+                     "pause_avg": self.rot["state"] in ("draining", "handover")}
+            if w["status"] == "retired":
+                return {"ok": True, "retire": True, "gen": self.gen}, None
             todo = self.pending_save.pop(w["wid"], None)
             if todo:
                 reply["save"], reply["ckpt_dir"] = sorted(todo), self.ckpt_dir
@@ -366,6 +401,9 @@ class Coordinator:
     # --------------------------------------------------------------- trainers --
     def next_rows(self):
         with self.lock:
+            if self.barrier is not None and (self.rows_done + sum(len(m["rows"]) for m in self.inflight.values())
+                                             + self.args.mb_seqs > self.barrier):
+                return None                       # pipeline switch at this step boundary
             if self.retry_rows:
                 return self.retry_rows.popleft()
             if self.rows_done + sum(len(m["rows"]) for m in self.inflight.values()) >= self.total_rows:
@@ -414,7 +452,9 @@ class Coordinator:
                 time.sleep(0.2 if self.live() else 1.0); continue
             rows = self.next_rows()
             if rows is None:
-                time.sleep(1.0); continue
+                if self.barrier is not None:
+                    self.status = f"switching to pipeline generation {self.rot['target']}"
+                time.sleep(0.2 if self.barrier is not None else 1.0); continue
             tok, pos, tgt, msk = self.train.get(rows)
             with self.lock:
                 self.mb_counter += 1
@@ -557,6 +597,11 @@ class Coordinator:
                                    f"{w['wid']} ({w['gpu']} on {w['host']}) "
                                    f"{'stopped heart-beating' if old == 'ready' else 'left'}"
                                    + (f"; units {lost} now uncovered" if lost else ""))
+                    elif w["status"] in ("standby", "retired") and now - w["last_hb"] > self.args.ttl:
+                        old = w["status"]
+                        w["status"] = "dead" if old == "standby" else "left"
+                        if old == "standby":
+                            self.event("dead", f"{w['wid']} (standby, generation {w.get('gen')}) stopped heart-beating")
                     elif w["status"] == "loading" and now - w["joined"] > self.args.load_timeout:
                         w["status"] = "dead"
                         self.event("dead", f"{w['wid']} never finished loading")
@@ -566,6 +611,10 @@ class Coordinator:
                     self.event("done", f"training finished ({self.rows_done} sequences); final save requested")
             if self.done and self.final_requested is None:
                 self.final_requested = time.time()
+                self.request_save_all(force=True)
+            if (self.done and self.final_requested and not self.final_saved()
+                    and now - self.final_requested > 120 and now - getattr(self, "_final_retry", 0) > 120):
+                self._final_retry = now      # a holder changed or missed the request: ask again
                 self.request_save_all(force=True)
             if self.done and self.final_saved() and self.status != "finished":
                 self.status = "finished"
@@ -583,6 +632,186 @@ class Coordinator:
             if now - last_prog > 15:
                 self.save_progress(); self.metrics_f.flush(); last_prog = now
             time.sleep(1.0)
+
+    # ------------------------------------------------------ pipeline rotation --
+    def rot_settings(self):
+        try:
+            st = self.control._read()
+        except Exception:
+            st = {}
+        return st
+
+    def rot_every(self):
+        st = self.rot_settings()
+        return int(st.get("rotate_every", self.args.rotate_every) or 0)
+
+    def pick_cap(self):
+        st = self.rot_settings()
+        caps = str(st.get("rotate_caps", self.args.rotate_caps) or "auto")
+        if caps == "auto":
+            return self.args.max_units
+        opts = [int(x) for x in caps.split(",") if x.strip()]
+        prev = self.rot["cap"]
+        others = [c for c in opts if c != prev] or opts      # split differently from last time
+        return random.choice(others)
+
+    def rotation_loop(self):
+        R = self.rot
+        while not self.done:
+            time.sleep(1.0)
+            try:
+                self.rotation_tick(R)
+            except Exception as e:
+                log("rotation error:", repr(e))
+        if R["state"] != "idle":
+            self.rot_abort("training finished")
+
+    def rotation_tick(self, R):
+        tb = self.args.target_batch
+        step = self.rows_done // tb
+        now = time.time()
+        st = self.rot_settings()
+        every = int(st.get("rotate_every", self.args.rotate_every) or 0)
+        if every != R.setdefault("every_seen", self.args.rotate_every):   # changed from the Control page
+            R["every_seen"], R["next_check"] = every, step + every
+        asked = float(st.get("rotate_now", 0) or 0) > R["now_t"]
+        if R["state"] == "idle":
+            if not (asked or (every and step >= R["next_check"])) or not self.live():
+                return
+            R["now_t"] = max(R["now_t"], float(st.get("rotate_now", 0) or 0))
+            cap = self.pick_cap()
+            picks, msg = self.pool.candidates(cap)
+            if picks is None:
+                if msg != R["msg"]:
+                    self.event("rotate", f"step {step}: {msg} -> keep pipeline generation {self.gen}, "
+                                         f"check again at each step")
+                R["msg"], R["next_check"] = msg, step + 1
+                return
+            self.gen_counter = max(self.gen_counter, self.gen) + 1
+            tg = self.gen_counter
+            R.update(state="provisioning", target=tg, cap=cap, t=now, t_cover=None, msg=msg, step0=step)
+            R["expected"] = self.pool.launch(tg, picks)
+            self.event("rotate", f"step {step}: {msg} -> starting pipeline generation {tg} "
+                                 f"(max {cap} units per GPU); generation {self.gen} keeps training meanwhile")
+            return
+        if R["state"] == "provisioning":
+            with self.lock:
+                pool = [w for w in self.workers.values() if w.get("gen") == R["target"] and w["status"] == "standby"]
+                cov = set(u for w in pool for u in range(w["start"], w["end"]))
+            if len(cov) == self.U:
+                R["t_cover"] = R["t_cover"] or now
+                if len(pool) >= R["expected"] or now - R["t_cover"] > self.args.rotate_grace:
+                    with self.lock:
+                        infl = sum(len(m["rows"]) for m in self.inflight.values())
+                        disp = self.rows_done + infl
+                        self.barrier = -(-disp // tb) * tb          # next step boundary
+                    R.update(state="draining", t_drain=now)
+                    self.event("rotate", f"generation {R['target']} is ready ({len(pool)} workers): finishing step "
+                                         f"{self.barrier // tb} on generation {self.gen}, then switching")
+            elif now - R["t"] > self.args.rotate_wait:
+                self.rot_abort(f"generation {R['target']} covers {len(cov)}/{self.U} units after "
+                               f"{self.args.rotate_wait:.0f}s")
+            return
+        if R["state"] == "draining":
+            if self.inflight:
+                if now - R["t_drain"] > self.args.rpc_timeout * 2:
+                    self.rot_abort("in-flight micro-batches did not drain")
+                return
+            self.rot_handover(R)
+
+    def rot_handover(self, R):
+        from concurrent.futures import ThreadPoolExecutor
+        R["state"], t0 = "handover", time.time()          # from here no micro-batch runs: the real pause
+        with self.lock:
+            old = [w for w in self.live() if w.get("gen", 0) == self.gen]
+            new = [w for w in self.workers.values() if w.get("gen") == R["target"] and w["status"] == "standby"]
+        # partial gradient accumulations are NOT stepped early: the new holders receive them
+        # with the state (summed over replicas) and finish the step themselves
+        with self.lock:
+            srcs = {str(u): [w["addr"] for w in sorted(
+                        [w for w in old if w["start"] <= u < w["end"]],
+                        key=lambda w: -w["stats"].get("steps", {}).get(str(u), 0))] for u in range(self.U)}
+        missing = [u for u, a in srcs.items() if not a]
+        if missing:
+            return self.rot_abort(f"units {missing[:6]} have no live holder to copy from")
+        prog = self.rows_done / max(1, self.total_rows)
+
+        def go(w):
+            r = self._try(w["addr"], {"op": "handover", "sources": {str(u): srcs[str(u)] for u in range(w["start"], w["end"])},
+                                      "progress": prog, "merge": self.args.rotate_merge == "avg"},
+                          self.args.rotate_handover_timeout)
+            return w, r
+        with ThreadPoolExecutor(max_workers=max(1, len(new))) as ex:
+            res = list(ex.map(go, new))
+        ok = [w for w, r in res if r and r.get("ok")]
+        if set(u for w in ok for u in range(w["start"], w["end"])) != set(range(self.U)):
+            bad = [w["wid"] for w, r in res if not (r and r.get("ok"))]
+            return self.rot_abort(f"handover failed on {bad}")
+        tb = self.args.target_batch
+        with self.lock:
+            if self.done:                    # training ended during the copy: the old pipeline does the final save
+                for w in new:
+                    w["status"] = "retired"
+                self.barrier = None
+                R.update(state="idle", target=None, t=0.0)
+                self.event("rotate", "training finished during the switch: generation "
+                                     f"{self.gen} keeps the final checkpoint")
+                return
+            now = time.time()
+            for w, r in res:
+                if w in ok:
+                    w["status"], w["last_hb"] = "ready", now
+                    w["stats"]["steps"] = r.get("steps", {})
+                else:
+                    w["status"] = "retired"
+            for w in old:
+                w["status"] = "retired"
+            prev, self.gen = self.gen, R["target"]
+            for w in old:                    # checkpoint requests not yet picked up -> the new holders
+                for u in self.pending_save.pop(w["wid"], ()):
+                    hs = self.holders(u)
+                    if hs:
+                        self.pending_save.setdefault(hs[0]["wid"], set()).add(u)
+            self.barrier = None
+            step = self.rows_done // tb
+            stages = chain_stages([(w["start"], w["end"]) for w in ok], self.U)
+            gpus = {}
+            for w in ok:
+                gpus[w["gpu"]] = gpus.get(w["gpu"], 0) + 1
+            every = self.rot_every()
+            R["hist"].append({"gen": self.gen, "t": now, "step": step, "workers": len(ok), "stages": stages,
+                              "cap": R["cap"], "gpus": gpus, "pause_s": round(now - t0, 1),
+                              "drain_s": round(t0 - R["t_drain"], 1), "handover_s": round(now - t0, 1), "wait_s": round(R["t_drain"] - R["t"], 1),
+                              "old_workers": len(old)})
+            R.update(state="idle", target=None, next_check=step + (every or 10 ** 9), t=0.0, msg="")
+            self.event("rotate", f"step {step}: pipeline generation {self.gen} took over: {len(ok)} GPU(s) in "
+                                 f"{stages} stage(s) ({', '.join(f'{n}x {g}' for g, n in gpus.items())}); "
+                                 f"{len(old)} worker(s) of generation {prev} retired; finishing the step took "
+                                 f"{t0 - R['t_drain']:.1f}s, training stopped {now - t0:.1f}s (state copy)")
+
+    def rot_abort(self, why):
+        R = self.rot
+        with self.lock:
+            for w in self.workers.values():
+                if w.get("gen") == R["target"] and w["status"] in ("standby", "loading"):
+                    w["status"] = "retired"
+            self.barrier = None
+            step = self.rows_done // self.args.target_batch
+            tgt = R["target"]
+            # GPUs were submitted but the generation did not come together: wait N steps before trying
+            # again (no submit/cancel churn); "not enough GPUs" checks stay at every step
+            R.update(state="idle", target=None, next_check=step + max(1, self.rot_every()), t=0.0)
+        if tgt is not None:
+            self.pool.abort(tgt)
+        self.event("rotate", f"rotation to generation {tgt} cancelled: {why}; generation {self.gen} goes on")
+
+    def _try(self, addr, meta, timeout):
+        try:
+            r, _, _, _ = rpc(addr, meta, timeout=timeout)
+            return r
+        except Exception as e:
+            log(f"{meta['op']} on {addr} failed: {e}")
+            return None
 
     # --------------------------------------------------------------- snapshot --
     def snapshot(self):
@@ -610,13 +839,13 @@ class Coordinator:
             stride = max(1, len(lh) // 1500)
             workers = []
             for w in sorted(self.workers.values(), key=lambda w: (w["start"], w["wid"])):
-                if w["status"] in ("dead", "left") and now - w["last_hb"] > 600:
+                if w["status"] in ("dead", "left") and now - w["last_hb"] > (60 if w.get("gen", 0) < self.gen else 600):
                     continue
                 s = w["stats"]
                 steps = list((s.get("steps") or {}).values()) or [0]
                 workers.append({
                     "wid": w["wid"], "host": w["host"], "gpu": w["gpu"], "partition": w["partition"],
-                    "job": w["job"], "start": w["start"], "end": w["end"], "status": w["status"],
+                    "job": w["job"], "start": w["start"], "end": w["end"], "status": w["status"], "gen": w.get("gen", 0),
                     "banned": max(0, self.banned.get(w["wid"], 0) - now), "mem": w["mem"],
                     "mem_alloc": s.get("mem_alloc"), "mem_peak": s.get("mem_peak"), "util": s.get("util"),
                     "busy": w.get("busy_frac", 0), "power": s.get("power_w"), "temp": s.get("temp_c"),
@@ -657,6 +886,12 @@ class Coordinator:
                 "eval": self.eval_hist,
                 "workers": workers, "units": units, "inflight": infl,
                 "events": list(self.events)[-120:],
+                "rotation": {"every": self.rot_every(), "pool": getattr(self, "pool", None) and self.pool.kind,
+                             "gen": self.gen, "state": self.rot["state"], "target": self.rot["target"],
+                             "step": self.rows_done // self.args.target_batch, "next_check": self.rot["next_check"],
+                             "msg": self.rot["msg"], "cap": self.rot["cap"], "hist": self.rot["hist"][-50:],
+                             "stages": chain_stages([(w["start"], w["end"]) for w in self.live()], self.U),
+                             "barrier": self.barrier, "since": now - self.rot["t"] if self.rot["t"] else None},
             }
 
     # -------------------------------------------------------------- dashboard --
@@ -668,29 +903,42 @@ class Coordinator:
             def log_message(self, *a):
                 pass
 
-            def _send(self, code, body, ctype):
+            def _send(self, code, body, ctype="application/json"):
+                if isinstance(body, (dict, list)):
+                    body = json.dumps(body).encode()
                 self.send_response(code)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
 
-            def do_GET(self):
+            def _route(self, method):
                 u = urlparse(self.path)
-                if u.path in ("/", "/index.html"):
+                q = parse_qs(u.query)
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) if method == "POST" else b""
+                if method == "GET" and u.path in ("/", "/index.html"):
                     with open(html_path, "rb") as f:
-                        self._send(200, f.read(), "text/html; charset=utf-8")
-                elif u.path == "/api/state":
-                    self._send(200, json.dumps(coord.snapshot()).encode(), "application/json")
-                elif u.path == "/api/set":
-                    q = parse_qs(u.query)
+                        return self._send(200, f.read(), "text/html; charset=utf-8")
+                if method == "GET" and u.path == "/api/state":
+                    return self._send(200, coord.snapshot())
+                if u.path == "/api/set":                     # in-flight micro-batches (needs the key)
+                    if not coord.control.authorized(self.headers, q):
+                        return self._send(403, {"error": "control key required"})
                     if "inflight" in q:
                         coord.inflight_limit = max(0, int(q["inflight"][0]))
                         coord.event("control", f"in-flight micro-batches set to "
                                                f"{coord.inflight_limit or 'auto'} from the dashboard")
-                    self._send(200, b'{"ok":true}', "application/json")
-                else:
-                    self._send(404, b"not found", "text/plain")
+                    return self._send(200, {"ok": True})
+                r = coord.control.api(method, u.path, q, self.headers, body)
+                if r is not None:
+                    return self._send(*r)
+                return self._send(404, b"not found", "text/plain")
+
+            def do_GET(self):
+                self._route("GET")
+
+            def do_POST(self):
+                self._route("POST")
 
         port = self.args.http_port
         for p in [port] + [0]:
@@ -706,6 +954,9 @@ class Coordinator:
     def run(self):
         os.makedirs(self.args.run_dir, exist_ok=True)
         _, port = serve(self.args.port, self.handle)
+        from control import Control, dashboard_url
+        self.control = Control(self.args.run_dir, self.args.model_dir, self.args.data_dir, who="coordinator",
+                               done_fn=lambda: self.done)
         self.http()
         addr = f"{my_host()}:{port}"
         atomic_write_json(os.path.join(self.args.run_dir, "run_config.json"),
@@ -713,13 +964,27 @@ class Coordinator:
                            "data_dir": os.path.abspath(self.args.data_dir)})
         with open(os.path.join(self.args.run_dir, "coord.addr"), "w") as f:
             f.write(addr)
-        with open(os.path.join(self.args.run_dir, "dashboard.url"), "w") as f:
-            f.write(f"http://{my_host()}:{self.http_port}/\n")
+        url_path = os.path.join(self.args.run_dir, "dashboard.url")
+        fd = os.open(url_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # contains the control key
+        with os.fdopen(fd, "w") as f:
+            f.write(dashboard_url(my_host(), self.http_port, self.control.key) + "\n")
+        os.chmod(url_path, 0o600)
         self.event("start", f"coordinator at {addr}, dashboard http://{my_host()}:{self.http_port}/ ; "
                             f"{self.train.n} train rows x {self.args.epochs} epoch(s), "
                             f"{self.U} units, micro-batch {self.args.mb_seqs}x{self.train.seq} tokens")
+        from rotation import make_pool
+        self.pool = make_pool(self, self.args.rotate_pool, self.args.rotate_local_args)
+
+        def seed(st):
+            st["rotate_every"], st["rotate_caps"] = self.args.rotate_every, self.args.rotate_caps
+            if self.args.rotate_every and st.get("enabled"):
+                st["enabled"] = False         # rotation fetches the GPUs itself; harvesting would take them first
+                self.control.log(st, f"rotation every {self.args.rotate_every} steps: periodic fetching turned OFF",
+                                 "settings")
+        self.control.update(seed)
         threading.Thread(target=self.housekeeping_loop, daemon=True).start()
         threading.Thread(target=self.eval_loop, daemon=True).start()
+        threading.Thread(target=self.rotation_loop, daemon=True).start()
         for k in range(self.args.max_inflight):
             threading.Thread(target=self.trainer_loop, args=(k,), daemon=True).start()
         while not (self.done and self.status == "finished"):
@@ -776,6 +1041,21 @@ def main():
     ap.add_argument("--mbps", type=float, default=0)
     ap.add_argument("--latency-ms", type=float, default=0)
     ap.add_argument("--threads", type=int, default=4)
+    # pipeline generations (rotation.py)
+    ap.add_argument("--rotate-every", type=int, default=0,
+                    help="every N training steps (N x target-batch sequences) move to a new pipeline on the "
+                         "GPUs free at that moment (0 = off; also settable from the Control page)")
+    ap.add_argument("--rotate-caps", default="auto",
+                    help="'auto' = split by GPU memory (max-units cap), or e.g. '4,8,12': each generation "
+                         "picks another max-units-per-GPU, so the number of stages changes")
+    ap.add_argument("--rotate-pool", default="slurm", help="'slurm' or 'local:LO:HI' (CPU test pool)")
+    ap.add_argument("--rotate-local-args", default="", help="extra worker.py args for the local pool")
+    ap.add_argument("--rotate-wait", type=float, default=1800, help="give up a new generation after this (s)")
+    ap.add_argument("--rotate-grace", type=float, default=60,
+                    help="once the new generation covers all units, wait this long for its other workers")
+    ap.add_argument("--rotate-handover-timeout", type=float, default=1800)
+    ap.add_argument("--rotate-merge", choices=["avg", "best"], default="avg",
+                    help="a unit with several replicas: average them, or take the one with the most steps")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
     os.makedirs(args.run_dir, exist_ok=True)
