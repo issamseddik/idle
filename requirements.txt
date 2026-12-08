@@ -1,0 +1,33 @@
+# ONE venv for EVERY GPU of the cluster (P5000/P100/P6000/V100/RTX/A100/H100/H200).
+# The Pascal/Volta nodes have an NVIDIA driver for CUDA 12.6, and recent default
+# torch wheels dropped sm_60/sm_70, so torch MUST come from the cu126 index
+# (it still contains sm_50..sm_90 kernels, so it also runs on A100/H100/H200).
+#
+# Install on visu01 (it has internet), in TWO commands:
+#   module load python/3.14.2
+#   source /home/users/iseddik/idle/venv/bin/activate
+#   pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126
+#   pip install -r requirements.txt
+#
+# Check:  python -c "import torch; print(torch.__version__, torch.cuda.get_arch_list())"
+#   -> 2.14.1+cu126 [... 'sm_60', 'sm_70', ..., 'sm_90']
+
+# model weights (each worker reads ONLY its own tensors from the shards)
+safetensors==0.8.0
+numpy==2.5.3
+
+# tokenizer + chat template (data preparation) and the HF parity test
+transformers==5.18.0
+tokenizers==0.23.3
+jinja2==3.1.6
+
+# reading the parquet dataset (data preparation only)
+pyarrow==25.0.1
+
+# GPU / host telemetry for the live dashboard
+nvidia-ml-py>=12.535
+psutil==7.2.2
+
+# already in the venv (used to download model/data); pinned to the version
+# known to work with transformers 5.18 in your other venvs
+huggingface_hub==1.33.0

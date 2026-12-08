@@ -1,0 +1,510 @@
+"""
+worker.py - one GPU = one worker = one SPAN of units of Ministral.
+
+Life of a worker (one Slurm job, any partition, any GPU):
+  1. measure its GPU (name, memory, bf16 or not, rough TFLOPS);
+  2. ask the coordinator to JOIN -> the coordinator picks the span [a, b) that
+     helps the swarm most (uncovered / slowest units) and that fits in memory;
+  3. load ONLY those units, from (in order of preference) a live peer that holds
+     them, the latest checkpoint on the shared filesystem, or the base model;
+  4. serve requests (course brick 8, stateless worker):
+        fwd  : activation in -> activation out (no graph kept, input cached)
+        bwd  : grad in -> recompute forward with grad, backprop, grad out
+        fwd on a span that ends with the head: loss + backward at once
+     every unit has its OWN AdamW and steps on its own when it has accumulated
+     `target_batch` sequences: no global flush, no global clock (brick 6);
+  5. every few steps, average a rotating slice of each unit with ONE live peer
+     that holds the same unit (gossip, SPARTA-like);
+  6. heartbeat stats to the coordinator every second (-> live dashboard), save
+     its units when the coordinator asks, and on SIGUSR1/SIGTERM (Slurm time
+     limit / scancel) save the units nobody else holds, then leave cleanly.
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import random
+import signal
+import sys
+import threading
+import time
+from collections import OrderedDict
+
+import torch
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import RpcError, maybe_netsim, my_host, read_coord_addr, rpc, serve  # noqa: E402
+from model import MCfg, Span, load_unit_file, load_units_from_hf, save_unit, unit_flops_weight  # noqa: E402
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# --------------------------------------------------------------------------- #
+# device probing
+# --------------------------------------------------------------------------- #
+def probe_device(args):
+    if args.device == "cpu" or not torch.cuda.is_available():
+        dev = torch.device("cpu")
+        mem = int((args.sim_mem_gb or 8) * 1e9)
+        return dev, {"gpu": "cpu", "mem": mem, "bf16": False, "cc": "cpu"}
+    dev = torch.device("cuda", 0)
+    torch.cuda.set_device(dev)
+    p = torch.cuda.get_device_properties(dev)
+    free, total = torch.cuda.mem_get_info(dev)
+    bf16 = p.major >= 8                     # Ampere+: bf16 tensor cores
+    if bf16:
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+    mem = int(args.sim_mem_gb * 1e9) if args.sim_mem_gb else int(free)
+    return dev, {"gpu": p.name, "mem": mem, "bf16": bf16, "cc": f"{p.major}.{p.minor}",
+                 "mem_total": int(total)}
+
+
+def bench_tflops(dev, bf16: bool) -> float:
+    """Rough sustained matmul throughput, used only for the router's first guess."""
+    n = 4096 if dev.type == "cuda" else 512
+    dt = torch.bfloat16 if bf16 else torch.float32
+    a = torch.randn(n, n, device=dev, dtype=dt)
+    b = torch.randn(n, n, device=dev, dtype=dt)
+    for _ in range(2):
+        a @ b
+    if dev.type == "cuda":
+        torch.cuda.synchronize()
+    reps = 10 if dev.type == "cuda" else 3
+    t0 = time.time()
+    for _ in range(reps):
+        a @ b
+    if dev.type == "cuda":
+        torch.cuda.synchronize()
+    return 2 * n ** 3 * reps / (time.time() - t0) / 1e12
+
+
+class Nvml:
+    def __init__(self):
+        self.h = None
+        try:
+            import pynvml
+            pynvml.nvmlInit()
+            idx = int((os.environ.get("CUDA_VISIBLE_DEVICES") or "0").split(",")[0])
+            self.h = pynvml.nvmlDeviceGetHandleByIndex(idx)
+            self.nv = pynvml
+        except Exception:
+            self.h = None
+
+    def read(self):
+        if self.h is None:
+            return {}
+        try:
+            u = self.nv.nvmlDeviceGetUtilizationRates(self.h)
+            return {"util": u.gpu, "power_w": self.nv.nvmlDeviceGetPowerUsage(self.h) / 1000,
+                    "temp_c": self.nv.nvmlDeviceGetTemperature(self.h, 0)}
+        except Exception:
+            return {}
+
+
+# --------------------------------------------------------------------------- #
+# the worker
+# --------------------------------------------------------------------------- #
+class Worker:
+    def __init__(self, args):
+        self.args = args
+        self.cfg = MCfg.from_dir(args.model_dir)
+        self.U = self.cfg.n_units
+        self.dev, self.info = probe_device(args)
+        self.amp = self.info["bf16"]
+        self.info["tflops"] = round(bench_tflops(self.dev, self.amp), 2)
+        self.nvml = Nvml()
+        self.lock = threading.Lock()          # one GPU: one compute at a time
+        self.cache = OrderedDict()            # (mb, a) -> (x, pos, steps_at_fwd, t)
+        self.waiting = 0
+        self.net = maybe_netsim(args.latency_ms, args.mbps)
+        self.stop = threading.Event()
+        self.progress = 0.0
+        self.peers = {}                        # unit -> [addr] of other holders
+        self.st = {"fwd": 0, "bwd": 0, "fwd_ms": 0.0, "bwd_ms": 0.0, "stale": 0.0, "stale_max": 0,
+                   "bytes_in": 0, "bytes_out": 0, "loss": None, "gnorm": 0.0, "avg_rounds": 0,
+                   "cache_miss": 0, "busy_s": 0.0, "errors": 0}
+        self.saved = {}                        # unit -> steps at last save (reported to coordinator)
+        self.t_start = time.time()
+
+    # ------------------------------------------------------------- joining --
+    def join(self):
+        a = self.args
+        self.srv, self.port = serve(a.port, self.handle, self.net)
+        self.addr = f"{my_host()}:{self.port}"
+        self.coord = read_coord_addr(a.run_dir, wait=a.coord_wait)
+        if self.coord is None:
+            raise SystemExit(f"no coordinator address in {a.run_dir}/coord.addr")
+        req = {"op": "join", "addr": self.addr, "host": my_host(), "job": os.environ.get("SLURM_JOB_ID"),
+               "partition": os.environ.get("SLURM_JOB_PARTITION"), **self.info}
+        if a.span:
+            req["want_span"] = [int(v) for v in a.span.split(":")]
+        req["cache"] = a.cache
+        deadline = time.time() + a.coord_timeout
+        while True:
+            try:
+                r, _, _, _ = rpc(self.coord, req, timeout=30)
+            except (OSError, RpcError) as e:
+                if time.time() > deadline:     # stale coord.addr / run over: free the GPU
+                    raise SystemExit(f"cannot join the coordinator at {self.coord} ({e}); giving up")
+                if isinstance(e, RpcError) and ("finished" in str(e) or "cannot hold" in str(e)):
+                    raise SystemExit(f"coordinator refused: {e}")
+                log(f"join failed ({e}); retrying"); time.sleep(5)
+                self.coord = read_coord_addr(a.run_dir) or self.coord
+                continue
+            if r.get("wait"):
+                log("coordinator:", r.get("reason")); time.sleep(10); continue
+            break
+        self.wid, self.start, self.end = r["wid"], r["start"], r["end"]
+        self.hp = r["hparams"]
+        log(f"joined as {self.wid}: units [{self.start},{self.end}) on {self.info['gpu']} "
+            f"({self.info['mem'] / 1e9:.0f} GB, bf16={self.amp}, ~{self.info['tflops']} TFLOPS)")
+        self.build(r["sources"])
+
+    def build(self, sources):
+        t0 = time.time()
+        torch.manual_seed(0)
+        # allocate the span directly on the GPU (no full fp32 copy in host RAM) and
+        # stream every tensor in from its source, one tensor / one unit at a time
+        with torch.device("meta"):
+            span = Span(self.cfg, self.start, self.end)
+        self.span = span = span.to_empty(device=self.dev)
+        base_units = [u for u in range(self.start, self.end) if sources[str(u)]["kind"] == "base"]
+        if base_units:
+            load_units_from_hf(span, self.args.model_dir, base_units)
+        for u in range(self.start, self.end):
+            src = sources[str(u)]
+            if src["kind"] == "ckpt":
+                load_unit_file(span, u, src["path"])
+        for u in range(self.start, self.end):
+            src = sources[str(u)]
+            if src["kind"] == "peer":
+                if not self.fetch_from_peer(u, src["addr"]):
+                    fb = src.get("fallback")
+                    if fb and fb["kind"] == "ckpt":
+                        load_unit_file(self.span, u, fb["path"])
+                    else:
+                        load_units_from_hf(self.span, self.args.model_dir, [u])
+        kinds = {}
+        for u in range(self.start, self.end):
+            kinds.setdefault(sources[str(u)]["kind"], []).append(u)
+        log(f"weights ready in {time.time() - t0:.0f}s: {kinds}")
+        hp = self.hp
+        self.opts, self.acc_seqs, self.acc_mb, self.steps = {}, {}, {}, {}
+        for u in range(self.start, self.end):
+            params = [p for p in self.span.unit(u).parameters()]
+            kw = dict(lr=hp["lr"], betas=(hp["beta1"], hp["beta2"]), weight_decay=hp["wd"], eps=1e-8)
+            if hp.get("nesterov"):
+                self.opts[u] = torch.optim.NAdam(params, decoupled_weight_decay=True, **kw)
+            else:
+                if self.dev.type == "cuda":
+                    kw["fused"] = True
+                self.opts[u] = torch.optim.AdamW(params, **kw)
+            self.acc_seqs[u] = self.acc_mb[u] = self.steps[u] = 0
+        self.ready = True
+
+    def fetch_from_peer(self, u, addr) -> bool:
+        try:
+            _, t, _, nb = rpc(addr, {"op": "get_unit", "u": u, "shard": 0, "n": 0}, timeout=600)
+            with torch.no_grad():
+                for j, p in enumerate(self.span.unit(u).parameters()):
+                    p.copy_(t[f"p{j}"].to(p.device, p.dtype))
+            log(f"unit {u}: weights synced from peer {addr} ({nb / 1e6:.0f} MB)")
+            return True
+        except Exception as e:
+            log(f"unit {u}: peer sync from {addr} failed ({e})")
+            return False
+
+    # ------------------------------------------------------------- compute --
+    def autocast(self):
+        if self.amp:
+            return torch.autocast("cuda", dtype=torch.bfloat16)
+        return torch.autocast(self.dev.type, enabled=False)
+
+    def _sync(self):
+        if self.dev.type == "cuda":
+            torch.cuda.synchronize()
+
+    def _x_in(self, t, a):
+        if a == 0:
+            return t["x"].to(self.dev).long()
+        return t["x"].to(self.dev, non_blocking=True)
+
+    def handle(self, meta, t):
+        op = meta["op"]
+        if op == "get_unit":
+            return self.get_unit(meta)
+        if op == "ping":
+            return {"ok": True}, None
+        if not getattr(self, "ready", False):
+            return {"error": "not ready"}, None
+        nbytes = sum(v.numel() * v.element_size() for v in t.values())
+        self.st["bytes_in"] += nbytes
+        if self.args.slow_ms:
+            time.sleep(self.args.slow_ms / 1000)
+        self.waiting += 1
+        with self.lock:
+            self.waiting -= 1
+            t0 = time.time()
+            try:
+                if op == "fwd":
+                    rmeta, rt = self.forward(meta, t)
+                elif op == "bwd":
+                    rmeta, rt = self.backward(meta, t)
+                else:
+                    return {"error": f"bad op {op}"}, None
+            except torch.OutOfMemoryError as e:
+                self.st["errors"] += 1
+                self.cache.clear()
+                torch.cuda.empty_cache()
+                if self.st["errors"] >= self.args.max_oom:
+                    log(f"{self.st['errors']} OOMs: this GPU cannot serve its span, leaving the swarm")
+                    threading.Thread(target=self.graceful_exit, daemon=True).start()
+                return {"error": f"OOM: {str(e)[:200]}"}, None
+            self._sync()
+            dt = (time.time() - t0) * 1000
+        self.st["busy_s"] += dt / 1000
+        key = "fwd_ms" if op == "fwd" else "bwd_ms"
+        self.st[key] = dt if self.st[key] == 0 else 0.9 * self.st[key] + 0.1 * dt
+        rmeta["ms"] = dt
+        if rt:
+            self.st["bytes_out"] += sum(v.numel() * v.element_size() for v in rt.values())
+        return rmeta, rt
+
+    def forward(self, meta, t):
+        a, b, train = meta["a"], meta["b"], meta.get("train", True)
+        x, pos = self._x_in(t, a), t["pos"].to(self.dev)
+        self.st["fwd"] += 1
+        if b < self.U:
+            with torch.no_grad(), self.autocast():
+                h = self.span.run(x if a == 0 else x.float(), pos, a, b)
+            if train:
+                self.cache[(meta["mb"], a)] = (x, pos, self.steps[a], time.time())
+                while len(self.cache) > self.args.cache:
+                    self.cache.popitem(last=False)
+            return {"ok": True}, {"y": h.to(torch.bfloat16)}
+        # span contains the head: loss (+ backward right away when training)
+        y, m = t["y"].to(self.dev), t["m"].to(self.dev)
+        if not train:
+            with torch.no_grad(), self.autocast():
+                loss, n = self.span.run(x if a == 0 else x.float(), pos, a, b, y=y, m=m)
+            return {"ok": True, "loss_sum": loss.item(), "n": n.item()}, None
+        inp = x if a == 0 else x.float().requires_grad_()
+        with self.autocast():
+            loss, n = self.span.run(inp, pos, a, b, y=y, m=m, ckpt=True)
+        (loss / n.clamp(min=1)).backward()
+        self.st["bwd"] += 1
+        self.st["loss"] = loss.item() / max(1.0, n.item())
+        self._accumulate(a, b, x.shape[0])
+        out = {} if a == 0 else {"g": inp.grad.to(torch.bfloat16)}
+        return {"ok": True, "loss_sum": loss.item(), "n": n.item()}, out
+
+    def backward(self, meta, t):
+        a, b, mb = meta["a"], meta["b"], meta["mb"]
+        hit = self.cache.pop((mb, a), None)
+        if hit is None:
+            if "x" not in t:
+                self.st["cache_miss"] += 1
+                return {"need_x": True}, None
+            x, pos, s0 = self._x_in(t, a), t["pos"].to(self.dev), self.steps[a]
+        else:
+            x, pos, s0, _ = hit
+        stale = self.steps[a] - s0              # optimizer steps since this forward
+        self.st["stale"] = 0.95 * self.st["stale"] + 0.05 * stale
+        self.st["stale_max"] = max(self.st["stale_max"], stale)
+        g = t["g"].to(self.dev).float()
+        inp = x if a == 0 else x.float().requires_grad_()
+        with self.autocast():
+            out = self.span.run(inp, pos, a, b, ckpt=True)
+        out.float().backward(g)
+        self.st["bwd"] += 1
+        self._accumulate(a, b, x.shape[0])
+        return {"ok": True, "stale": stale}, ({} if a == 0 else {"g": inp.grad.to(torch.bfloat16)})
+
+    # ----------------------------------------------------------- optimizer --
+    def lr_at(self, u):
+        hp = self.hp
+        warm = min(1.0, (self.steps[u] + 1) / max(1, hp["warmup"]))
+        prog = min(1.0, self.progress)
+        cos = hp["min_lr_frac"] + (1 - hp["min_lr_frac"]) * 0.5 * (1 + math.cos(math.pi * prog))
+        return hp["lr"] * warm * cos
+
+    def _accumulate(self, a, b, nseq):
+        for u in range(a, b):
+            self.acc_seqs[u] += nseq
+            self.acc_mb[u] += 1
+            if self.acc_seqs[u] >= self.hp["target_batch"]:
+                self._step(u)
+
+    def _step(self, u):
+        params = [p for p in self.span.unit(u).parameters() if p.grad is not None]
+        for p in params:
+            p.grad.div_(self.acc_mb[u])
+        gn = torch.nn.utils.clip_grad_norm_(params, self.hp["clip"]).item() if self.hp["clip"] else 0.0
+        if not math.isfinite(gn):
+            log(f"unit {u}: non-finite grad norm, skipping step")
+            self.opts[u].zero_grad(set_to_none=True)
+            self.acc_seqs[u] = self.acc_mb[u] = 0
+            return
+        self.st["gnorm"] = gn if u == self.start else self.st["gnorm"]
+        for g in self.opts[u].param_groups:
+            g["lr"] = self.lr_at(u)
+        self.opts[u].step()
+        self.opts[u].zero_grad(set_to_none=True)
+        self.acc_seqs[u] = self.acc_mb[u] = 0
+        self.steps[u] += 1
+        if self.hp["avg_every"] and self.steps[u] % self.hp["avg_every"] == 0 and self.peers.get(str(u)):
+            threading.Thread(target=self.average_unit, args=(u, self.steps[u]), daemon=True).start()
+
+    # ----------------------------------------------------- replica averaging --
+    def get_unit(self, meta):
+        u, shard, n = meta["u"], meta["shard"], meta["n"]
+        if not (self.start <= u < self.end) or not getattr(self, "ready", False):
+            return {"error": "unit not held"}, None
+        with self.lock:
+            ps = list(self.span.unit(u).parameters())
+            out = {f"p{j}": ps[j].detach().float().cpu().clone()
+                   for j in range(len(ps)) if n == 0 or j % n == shard}
+        return {"ok": True, "steps": self.steps[u]}, out
+
+    def average_unit(self, u, step):
+        """Gossip: average 1/n_shards of the unit's tensors with ONE random peer."""
+        peers = self.peers.get(str(u)) or []
+        if not peers:
+            return
+        n = self.hp["n_shards"]
+        shard = (step // self.hp["avg_every"]) % n
+        peer = random.choice(peers)
+        try:
+            _, t, _, _ = rpc(peer, {"op": "get_unit", "u": u, "shard": shard, "n": n}, netsim=self.net,
+                             timeout=300)
+        except Exception:
+            return
+        with self.lock, torch.no_grad():
+            ps = list(self.span.unit(u).parameters())
+            for j in range(shard, len(ps), n):
+                if f"p{j}" in t:
+                    ps[j].mul_(0.5).add_(t[f"p{j}"].to(ps[j].device, ps[j].dtype), alpha=0.5)
+        self.st["avg_rounds"] += 1
+
+    # --------------------------------------------------------- checkpoints --
+    def save_units(self, units, ckpt_dir):
+        os.makedirs(ckpt_dir, exist_ok=True)
+        for u in units:
+            if not (self.start <= u < self.end):
+                continue
+            with self.lock:
+                steps = self.steps[u]
+                sd_mod = self.span.unit(u)
+                tmp = {k: v.detach().float().cpu().clone() for k, v in sd_mod.state_dict().items()}
+            from safetensors.torch import save_file
+            from model import hf_key
+            path = os.path.join(ckpt_dir, f"unit_{u:02d}.safetensors")
+            save_file({hf_key(self.cfg, u, k): v.contiguous() for k, v in tmp.items()}, path + ".tmp")
+            os.replace(path + ".tmp", path)
+            self.saved[str(u)] = [steps, time.time()]
+            log(f"saved unit {u} (step {steps}) -> {path}")
+
+    # ----------------------------------------------------------- heartbeat --
+    def stats(self):
+        s = dict(self.st)
+        if self.dev.type == "cuda":
+            s["mem_alloc"] = torch.cuda.memory_allocated(self.dev)
+            s["mem_peak"] = torch.cuda.max_memory_allocated(self.dev)
+        s.update(self.nvml.read())
+        s["queue"] = self.waiting
+        s["cache"] = len(self.cache)
+        s["steps"] = {str(u): self.steps[u] for u in range(self.start, self.end)}
+        s["lr"] = self.lr_at(self.start)
+        s["uptime"] = time.time() - self.t_start
+        return s
+
+    def heartbeat_loop(self):
+        lost_since = None
+        while not self.stop.is_set():
+            try:
+                r, _, _, _ = rpc(self.coord, {"op": "hb", "wid": self.wid, "stats": self.stats(),
+                                              "saved": self.saved}, timeout=10)
+                lost_since = None
+                if r.get("unknown"):            # coordinator restarted: re-register same span
+                    rpc(self.coord, {"op": "join", "addr": self.addr, "host": my_host(),
+                                     "rejoin": [self.wid, self.start, self.end],
+                                     "steps": {str(u): self.steps[u] for u in self.steps}, **self.info},
+                        timeout=30)
+                    continue
+                self.progress = r.get("progress", self.progress)
+                self.peers = r.get("peers", {})
+                if r.get("save"):
+                    threading.Thread(target=self.save_units, args=(r["save"], r["ckpt_dir"]),
+                                     daemon=True).start()
+                if r.get("stop"):
+                    log("coordinator says: stop"); self.stop.set(); break
+            except (OSError, RpcError):
+                lost_since = lost_since or time.time()
+                new = read_coord_addr(self.args.run_dir)
+                if new and new != self.coord:
+                    log(f"coordinator moved to {new}"); self.coord = new
+                if time.time() - lost_since > self.args.coord_timeout:
+                    log("coordinator unreachable for too long, exiting"); self.stop.set(); break
+            time.sleep(1.0)
+
+    def graceful_exit(self, *_):
+        if getattr(self, "_leaving", False):
+            return
+        self._leaving = True
+        log("signal received: leaving the swarm")
+        try:
+            r, _, _, _ = rpc(self.coord, {"op": "leave", "wid": self.wid}, timeout=10)
+            sole = r.get("sole_units", [])
+            if sole:
+                log(f"I am the only holder of units {sole}: saving them first")
+                self.save_units(sole, r["ckpt_dir"])
+                rpc(self.coord, {"op": "hb", "wid": self.wid, "stats": self.stats(), "saved": self.saved,
+                                 "leaving": True}, timeout=10)
+        except Exception as e:
+            log("leave failed:", e)
+        self.stop.set()
+
+    def run(self):
+        self.join()
+        for sig in (signal.SIGUSR1, signal.SIGTERM):
+            signal.signal(sig, lambda *x: threading.Thread(target=self.graceful_exit, daemon=True).start())
+        hb = threading.Thread(target=self.heartbeat_loop, daemon=True)
+        hb.start()
+        while not self.stop.is_set():
+            time.sleep(0.5)
+            now = time.time()                    # drop stale cached inputs
+            for k in [k for k, v in list(self.cache.items()) if now - v[3] > self.args.cache_ttl]:
+                self.cache.pop(k, None)
+        time.sleep(1.0)
+        log("bye")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run-dir", required=True)
+    ap.add_argument("--model-dir", required=True)
+    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--device", default="auto")
+    ap.add_argument("--sim-mem-gb", type=float, default=0, help="pretend this much memory (tests)")
+    ap.add_argument("--span", default="", help="force a span 'a:b' (debug)")
+    ap.add_argument("--cache", type=int, default=8, help="cached forward inputs")
+    ap.add_argument("--max-oom", type=int, default=3, help="leave after this many OOMs")
+    ap.add_argument("--cache-ttl", type=float, default=600)
+    ap.add_argument("--slow-ms", type=float, default=0)
+    ap.add_argument("--mbps", type=float, default=0, help="simulate an uplink (NetSim)")
+    ap.add_argument("--latency-ms", type=float, default=0)
+    ap.add_argument("--coord-wait", type=float, default=1200, help="max wait for coord.addr to appear")
+    ap.add_argument("--coord-timeout", type=float, default=900, help="give up if the coordinator is unreachable this long")
+    ap.add_argument("--threads", type=int, default=0)
+    args = ap.parse_args()
+    if args.threads:
+        torch.set_num_threads(args.threads)
+    Worker(args).run()
+
+
+if __name__ == "__main__":
+    main()

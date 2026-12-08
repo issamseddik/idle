@@ -1,0 +1,786 @@
+"""
+coordinator.py - registry + span planner + router + trainers + checkpoints + live dashboard.
+
+One process (one Slurm job on a CPU node, e.g. bigmem/cpufat) that plays the
+roles of brick 8's REGISTRY and TRAINERS, plus what a real cluster needs:
+
+  REGISTRY   workers JOIN / heartbeat (1 s) / LEAVE; dead = no heartbeat for TTL s.
+  PLANNER    a joining worker gets the span of units [a, b) that helps most:
+             uncovered units first, then the units with the least compute per
+             unit of work, limited by what fits in ITS memory (16 GB P5000 -> 3
+             layers, A100-40 -> 10, H100 -> 22 ...). Spans can overlap: units held
+             by several workers are trained data-parallel and gossip-averaged.
+  ROUTER     for EVERY micro-batch, builds the pipeline from the workers alive
+             right now: shortest path over unit boundaries 0..U, where a worker
+             can take the micro-batch from any unit of its span to the end of its
+             span (or to where another worker starts). Edge cost = expected wait
+             (in-flight requests x measured service time) + network hop.
+  TRAINERS   N threads, each pushes one micro-batch at a time through its route
+             (forward), then back through the same workers (backward). N in flight
+             = full pipe. A failing worker is banned, the micro-batch re-queued.
+  CKPT       periodically asks the best holder of each unit to save it on the
+             shared filesystem; newcomers load from a live peer, else from there.
+  DASHBOARD  http://<coordinator>:<http-port>/  (and run_dir/state.json).
+
+    python coordinator.py --run-dir runs/r1 --model-dir models/Ministral-8B-Instruct-2410 \
+                          --data-dir data/sft_ministral_2048
+"""
+from __future__ import annotations
+
+import argparse
+import heapq
+import json
+import math
+import os
+import random
+import sys
+import threading
+import time
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+import torch
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import RpcError, atomic_write_json, maybe_netsim, my_host, rpc, serve  # noqa: E402
+from model import MCfg, fit_span, unit_flops_weight, unit_params  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# --------------------------------------------------------------------------- #
+# data (pre-tokenized by prep_data.py)
+# --------------------------------------------------------------------------- #
+class Data:
+    def __init__(self, ddir, split):
+        self.a = {k: np.load(os.path.join(ddir, f"{split}_{k}.npy"), mmap_mode="r")
+                  for k in ("tok", "pos", "tgt", "msk")}
+        self.n, self.seq = self.a["tok"].shape
+
+    def get(self, rows):
+        rows = sorted(rows)
+        return (torch.from_numpy(np.ascontiguousarray(self.a["tok"][rows])),
+                torch.from_numpy(np.ascontiguousarray(self.a["pos"][rows])),
+                torch.from_numpy(np.ascontiguousarray(self.a["tgt"][rows])),
+                torch.from_numpy(np.ascontiguousarray(self.a["msk"][rows])))
+
+
+def unit_name(cfg, u):
+    if u == 0:
+        return "embed"
+    if u == cfg.n_units - 1:
+        return "head"
+    return f"L{u - 1}"
+
+
+# --------------------------------------------------------------------------- #
+class Coordinator:
+    def __init__(self, args):
+        self.args = args
+        self.cfg = MCfg.from_dir(args.model_dir)
+        self.U = self.cfg.n_units
+        self.w8 = [unit_flops_weight(self.cfg, u) for u in range(self.U)]
+        self.cum = np.concatenate([[0.0], np.cumsum(self.w8)])
+        self.train = Data(args.data_dir, "train")
+        self.test = Data(args.data_dir, "test")
+        self.micro_tokens = args.mb_seqs * self.train.seq
+        self.lock = threading.RLock()
+        self.workers = {}                 # wid -> dict
+        self.banned = {}                  # wid -> until
+        self.n_joined = 0
+        self.events = deque(maxlen=400)
+        self.inflight = {}                # mb -> dict
+        self.mb_counter = 0
+        self.rows_done = 0                # sequences trained (progress)
+        self.tokens_done = 0
+        self.loss_tokens_done = 0
+        self.dropped = 0
+        self.cursor = 0                   # next row in the current epoch's permutation
+        self.epoch = 0
+        self.retry_rows = deque()
+        self.loss_hist = []               # (t, rows_done, loss)
+        self.eval_hist = []
+        self.tput = deque(maxlen=20000)    # (t, tokens_done)
+        self.loss_ema = None
+        self.bytes_sent = self.bytes_recv = 0
+        self.inflight_limit = args.inflight
+        self.total_rows = int(self.train.n * args.epochs) if not args.max_rows else args.max_rows
+        self.ckpt_dir = os.path.join(args.run_dir, "ckpt")
+        os.makedirs(self.ckpt_dir, exist_ok=True)
+        self.ckpt_index = self._load_json(os.path.join(self.ckpt_dir, "index.json"), {})
+        self.pending_save = {}            # wid -> set(units)
+        self.status = "starting"
+        self.done = False
+        self.final_requested = None
+        self.t0 = time.time()
+        self.net = maybe_netsim(args.latency_ms, args.mbps)
+        self.hparams = dict(lr=args.lr, beta1=args.beta1, beta2=args.beta2, wd=args.wd, clip=args.clip,
+                            warmup=args.warmup, min_lr_frac=args.min_lr_frac, target_batch=args.target_batch,
+                            avg_every=args.avg_every, n_shards=args.n_shards, nesterov=args.nesterov)
+        self.metrics_f = open(os.path.join(args.run_dir, "metrics.jsonl"), "a")
+        self._resume()
+
+    # ------------------------------------------------------------ persistence --
+    @staticmethod
+    def _load_json(path, default):
+        try:
+            with open(path) as f:
+                return json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            return default
+
+    def _resume(self):
+        p = self._load_json(os.path.join(self.args.run_dir, "progress.json"), None)
+        if not p:
+            return
+        self.rows_done, self.epoch, self.cursor = p["rows_done"], p["epoch"], p["cursor"]
+        self.mb_counter, self.tokens_done = p["mb_counter"], p.get("tokens_done", 0)
+        self.loss_hist, self.eval_hist = p.get("loss_hist", []), p.get("eval_hist", [])
+        self.loss_ema = self.loss_hist[-1][2] if self.loss_hist else None
+        self.n_joined = p.get("n_joined", 0)
+        self.event("resume", f"resumed at {self.rows_done} sequences (epoch {self.epoch})")
+
+    def save_progress(self):
+        with self.lock:
+            p = dict(rows_done=self.rows_done, epoch=self.epoch, cursor=self.cursor, mb_counter=self.mb_counter,
+                     tokens_done=self.tokens_done, loss_hist=self.loss_hist[-20000:],
+                     eval_hist=self.eval_hist, n_joined=self.n_joined)
+        atomic_write_json(os.path.join(self.args.run_dir, "progress.json"), p)
+        atomic_write_json(os.path.join(self.ckpt_dir, "index.json"), self.ckpt_index)
+
+    def event(self, kind, msg):
+        self.events.append({"t": time.time(), "kind": kind, "msg": msg})
+        log(f"[{kind}] {msg}")
+
+    # --------------------------------------------------------------- registry --
+    def live(self, include_loading=False):
+        now = time.time()
+        out = []
+        for w in self.workers.values():
+            if w["status"] == "ready" and now - w["last_hb"] < self.args.ttl:
+                out.append(w)
+            elif include_loading and w["status"] == "loading" and now - w["joined"] < self.args.load_timeout:
+                out.append(w)
+        return out
+
+    def holders(self, u, include_loading=False, exclude=None):
+        return [w for w in self.live(include_loading) if w["start"] <= u < w["end"] and w["wid"] != exclude]
+
+    def assign_span(self, mem, act_bytes, speed):
+        """Pick [a, b) maximizing the marginal value of this worker's compute."""
+        cov = [0.0] * self.U
+        for w in self.live(include_loading=True):
+            for u in range(w["start"], w["end"]):
+                cov[u] += w["speed"]
+        best = None
+        for a in range(self.U):
+            b = fit_span(self.cfg, a, mem, self.micro_tokens, self.args.worker_cache, self.args.max_units,
+                         act_bytes=act_bytes)
+            if b == a:
+                continue
+            # 1) cover as many still-uncovered units as possible (every unit is needed,
+            #    the cheap embedding as much as the heavy head); 2) then add compute where
+            #    work per unit of compute is highest (marginal gain of 1/coverage)
+            n_unc = sum(1 for u in range(a, b) if cov[u] == 0)
+            gain = sum(self.w8[u] * (1.0 / cov[u] - 1.0 / (cov[u] + speed)) for u in range(a, b) if cov[u] > 0)
+            score = 1e6 * n_unc + gain
+            if best is None or score > best[0] + 1e-12:
+                best = (score, a, b)
+        return None if best is None else (best[1], best[2])
+
+    def sources_for(self, a, b, exclude=None):
+        src = {}
+        for u in range(a, b):
+            ck = self.ckpt_index.get(str(u))
+            ck_src = {"kind": "ckpt", "path": ck["path"]} if ck and os.path.exists(ck["path"]) else None
+            hs = self.holders(u, exclude=exclude)
+            if hs:
+                best = max(hs, key=lambda w: w["stats"].get("steps", {}).get(str(u), 0))
+                src[str(u)] = {"kind": "peer", "addr": best["addr"], "fallback": ck_src or {"kind": "base"}}
+            elif ck_src:
+                src[str(u)] = ck_src
+            else:
+                src[str(u)] = {"kind": "base"}
+        return src
+
+    def on_join(self, req):
+        with self.lock:
+            if req.get("rejoin"):
+                wid, a, b = req["rejoin"]
+                self._add_worker(wid, req, a, b, status="ready")
+                self.event("join", f"{wid} re-registered after coordinator restart: units [{a},{b})")
+                return {"ok": True, "wid": wid}, None
+            if self.done:
+                return {"error": "training finished"}, None
+            act_bytes = 2 if req.get("bf16") else 4
+            speed = max(0.1, float(req.get("tflops", 1.0)))
+            if req.get("want_span"):
+                a, b = req["want_span"]
+            else:
+                span = self.assign_span(int(req["mem"]), act_bytes, speed)
+                if span is None:
+                    return {"error": f"{req.get('gpu')} ({req['mem'] / 1e9:.0f} GB) cannot hold any unit"}, None
+                a, b = span
+            self.n_joined += 1
+            wid = f"w{self.n_joined:03d}"
+            src = self.sources_for(a, b)
+            self._add_worker(wid, req, a, b, status="loading")
+            names = f"{unit_name(self.cfg, a)}..{unit_name(self.cfg, b - 1)}"
+            self.event("join", f"{wid} {req.get('gpu')} on {req.get('host')} ({req.get('partition') or '-'}) "
+                               f"-> units [{a},{b}) = {names}")
+            return {"ok": True, "wid": wid, "start": a, "end": b, "sources": src, "hparams": self.hparams}, None
+
+    def _add_worker(self, wid, req, a, b, status):
+        speed = max(0.1, float(req.get("tflops", 1.0)))
+        # first guess of forward ms per unit of work (a layer), refined from real timings
+        flops = 2 * unit_params(self.cfg, 1) * self.micro_tokens
+        guess = flops / (speed * 1e12 * 0.5) * 1000
+        self.workers[wid] = {
+            "wid": wid, "addr": req["addr"], "host": req.get("host"), "gpu": req.get("gpu"),
+            "partition": req.get("partition"), "job": req.get("job"), "mem": req.get("mem"),
+            "bf16": req.get("bf16"), "tflops": req.get("tflops"), "speed": speed,
+            "start": a, "end": b, "status": status, "joined": time.time(), "last_hb": time.time(),
+            "stats": {"steps": req.get("steps", {})}, "ms_pw": guess, "inflight": 0, "done_mb": 0,
+            "rate_in": 0.0, "rate_out": 0.0, "fails": 0, "hist": deque(maxlen=120),
+            "cache": int(req.get("cache", self.args.worker_cache))}
+
+    def on_hb(self, req):
+        with self.lock:
+            w = self.workers.get(req["wid"])
+            if w is None:
+                return {"unknown": True}, None
+            now = time.time()
+            s = req["stats"]
+            dt = max(1e-3, now - w["last_hb"])
+            old = w["stats"]
+            if "bytes_in" in old:
+                w["rate_in"] = (s["bytes_in"] - old["bytes_in"]) / dt
+                w["rate_out"] = (s["bytes_out"] - old["bytes_out"]) / dt
+            busy = s.get("busy_s", 0) - old.get("busy_s", 0)
+            inst = min(1.0, max(0.0, busy / dt))
+            w["busy_frac"] = inst if "busy_s" not in old else 0.8 * w.get("busy_frac", inst) + 0.2 * inst
+            w["stats"], w["last_hb"] = s, now
+            w["hist"].append((round(now, 1), round(s.get("util", w["busy_frac"] * 100) or 0, 1),
+                              round(s.get("fwd_ms", 0), 1)))
+            if w["status"] == "loading":
+                w["status"] = "ready"
+                self.event("ready", f"{w['wid']} ready ({w['gpu']}, units [{w['start']},{w['end']}))")
+            if req.get("leaving"):
+                w["status"] = "left"
+            for u, (steps, t_saved) in (req.get("saved") or {}).items():
+                prev = self.ckpt_index.get(u)
+                path = os.path.join(self.ckpt_dir, f"unit_{int(u):02d}.safetensors")
+                if prev is None or prev.get("time", 0) < t_saved:
+                    self.ckpt_index[u] = {"steps": steps, "time": t_saved, "path": path, "by": w["wid"]}
+            reply = {"ok": True, "progress": self.rows_done / max(1, self.total_rows),
+                     "peers": {str(u): [h["addr"] for h in self.holders(u, exclude=w["wid"])]
+                               for u in range(w["start"], w["end"])}}
+            todo = self.pending_save.pop(w["wid"], None)
+            if todo:
+                reply["save"], reply["ckpt_dir"] = sorted(todo), self.ckpt_dir
+            if self.done and self.final_saved():
+                reply["stop"] = True
+                w["status"] = "left"                    # released, not dead
+            return reply, None
+
+    def on_leave(self, req):
+        with self.lock:
+            w = self.workers.get(req["wid"])
+            if w is None:
+                return {"ok": True}, None
+            sole = [u for u in range(w["start"], w["end"]) if not self.holders(u, exclude=w["wid"])]
+            w["status"] = "leaving"
+            self.event("leave", f"{w['wid']} ({w['gpu']}) is leaving"
+                       + (f"; saving its sole units {sole}" if sole else ""))
+            return {"ok": True, "sole_units": sole, "ckpt_dir": self.ckpt_dir}, None
+
+    def handle(self, meta, t):
+        op = meta.get("op")
+        if op == "join":
+            return self.on_join(meta)
+        if op == "hb":
+            return self.on_hb(meta)
+        if op == "leave":
+            return self.on_leave(meta)
+        if op == "list":
+            with self.lock:
+                return {"workers": [{k: v for k, v in w.items() if k != "hist"} for w in self.live()]}, None
+        return {"error": f"bad op {op}"}, None
+
+    # ----------------------------------------------------------------- router --
+    def plan(self):
+        """Cheapest chain of (worker, a, b) covering units 0..U, from live workers."""
+        now = time.time()
+        # a worker can keep only `cache` forward inputs for the backward pass: do not
+        # route more micro-batches through it than that (else input resends)
+        ws = [w for w in self.live() if self.banned.get(w["wid"], 0) < now
+              and (w["end"] == self.U or w["inflight"] < w.get("cache", self.args.worker_cache))]
+        if not ws:
+            return None
+        stops = set()
+        for w in ws:
+            stops.add(w["start"]); stops.add(w["end"])
+        hop = self.args.hop_ms
+        dist = {0: 0.0}
+        prev = {}
+        pq = [(0.0, 0)]
+        while pq:
+            d, i = heapq.heappop(pq)
+            if i == self.U:
+                break
+            if d > dist.get(i, math.inf):
+                continue
+            for w in ws:
+                if not (w["start"] <= i < w["end"]):
+                    continue
+                for j in [s for s in stops if i < s <= w["end"]]:
+                    work = self.cum[j] - self.cum[i]
+                    mult = 3.0 if j == self.U else 4.0            # fwd (+recompute) + bwd
+                    svc = w["ms_pw"] * work * mult
+                    nd = d + (w["inflight"] + 1) * svc + hop + random.random() * 1e-3
+                    if nd < dist.get(j, math.inf):
+                        dist[j], prev[j] = nd, (i, w)
+                        heapq.heappush(pq, (nd, j))
+        if self.U not in prev:
+            return None
+        route, j = [], self.U
+        while j != 0:
+            i, w = prev[j]
+            route.append((w, i, j))
+            j = i
+        return route[::-1]
+
+    def uncovered(self):
+        cov = [0] * self.U
+        for w in self.live():
+            for u in range(w["start"], w["end"]):
+                cov[u] += 1
+        return [u for u in range(self.U) if cov[u] == 0]
+
+    # --------------------------------------------------------------- trainers --
+    def next_rows(self):
+        with self.lock:
+            if self.retry_rows:
+                return self.retry_rows.popleft()
+            if self.rows_done + sum(len(m["rows"]) for m in self.inflight.values()) >= self.total_rows:
+                return None
+            n = self.args.mb_seqs
+            perm = np.random.default_rng(1000 + self.epoch).permutation(self.train.n)
+            if self.cursor + n > self.train.n:
+                self.epoch += 1
+                self.cursor = 0
+                perm = np.random.default_rng(1000 + self.epoch).permutation(self.train.n)
+                self.event("epoch", f"epoch {self.epoch} starts")
+            rows = perm[self.cursor:self.cursor + n].tolist()
+            self.cursor += n
+            return rows
+
+    def current_limit(self):
+        if self.inflight_limit:
+            return self.inflight_limit
+        return max(2, min(self.args.max_inflight, 2 * len(self.live())))
+
+    def call(self, w, meta, tensors):
+        r, rt, s, rc = rpc(w["addr"], meta, tensors, netsim=self.net, timeout=self.args.rpc_timeout)
+        with self.lock:
+            self.bytes_sent += s
+            self.bytes_recv += rc
+            if "ms" in r and meta["op"] == "fwd" and meta.get("train", True):
+                work = self.cum[meta["b"]] - self.cum[meta["a"]]
+                ms = r["ms"] / (3.0 if meta["b"] == self.U else 1.0)  # head span did fwd+bwd
+                if work > 0:
+                    w["ms_pw"] = 0.8 * w["ms_pw"] + 0.2 * (ms / work)
+        return r, rt
+
+    def trainer_loop(self, k):
+        while not self.done:
+            if k >= self.current_limit():
+                time.sleep(0.25); continue
+            with self.lock:
+                route = self.plan()
+                if route is None:
+                    unc = self.uncovered()
+                    self.status = (f"waiting for workers: units {unc[:6]}{'...' if len(unc) > 6 else ''} uncovered"
+                                   if unc else "waiting (all workers banned/busy)")
+                else:
+                    self.status = "training"
+            if route is None:
+                time.sleep(0.2 if self.live() else 1.0); continue
+            rows = self.next_rows()
+            if rows is None:
+                time.sleep(1.0); continue
+            tok, pos, tgt, msk = self.train.get(rows)
+            with self.lock:
+                self.mb_counter += 1
+                mb = self.mb_counter
+                for w, _, _ in route:
+                    w["inflight"] += 1
+                info = {"mb": mb, "rows": rows, "route": [(w["wid"], a, b) for w, a, b in route],
+                        "seg": 0, "phase": "fwd", "t0": time.time(), "trainer": k}
+                self.inflight[mb] = info
+            released = set()
+
+            def release(i):
+                if i not in released:
+                    released.add(i)
+                    with self.lock:
+                        route[i][0]["inflight"] -= 1
+
+            t0 = time.time()
+            seg = 0
+            try:
+                act, inputs = tok.to(torch.int32), []
+                for seg, (w, a, b) in enumerate(route):
+                    info["seg"], info["phase"] = seg, "fwd"
+                    inputs.append(act)
+                    tens = {"x": act, "pos": pos}
+                    if b == self.U:
+                        tens["y"], tens["m"] = tgt, msk
+                    r, rt = self.call(w, {"op": "fwd", "mb": mb, "a": a, "b": b, "train": True}, tens)
+                    act = rt.get("y")
+                loss_sum, n = r["loss_sum"], r["n"]
+                g = rt.get("g")
+                release(len(route) - 1)
+                for seg in range(len(route) - 2, -1, -1):
+                    w, a, b = route[seg]
+                    info["seg"], info["phase"] = seg, "bwd"
+                    r, rt = self.call(w, {"op": "bwd", "mb": mb, "a": a, "b": b}, {"g": g})
+                    if r.get("need_x"):                       # worker lost its cached input
+                        r, rt = self.call(w, {"op": "bwd", "mb": mb, "a": a, "b": b},
+                                          {"g": g, "x": inputs[seg], "pos": pos})
+                    g = rt.get("g")
+                    release(seg)
+            except (OSError, RpcError, KeyError) as e:
+                w = route[seg][0]
+                with self.lock:
+                    w["fails"] += 1
+                    ban = self.args.ban_s * (4 if "OOM" in str(e) else 1)
+                    self.banned[w["wid"]] = time.time() + ban
+                    self.dropped += 1
+                    self.retry_rows.append(rows)
+                    self.event("fail", f"{w['wid']} ({w['gpu']}, units [{w['start']},{w['end']})) failed on mb {mb}: "
+                                       f"{type(e).__name__}: {str(e)[:120]} -> banned {ban:.0f}s, micro-batch re-queued")
+                for i in range(len(route)):
+                    release(i)
+                with self.lock:
+                    self.inflight.pop(mb, None)
+                continue
+            dt = time.time() - t0
+            loss = loss_sum / max(1.0, n)
+            with self.lock:
+                self.inflight.pop(mb, None)
+                self.rows_done += len(rows)
+                self.tokens_done += int(tok.numel())
+                self.loss_tokens_done += int(n)
+                for w, _, _ in route:
+                    w["done_mb"] += 1
+                self.loss_ema = loss if self.loss_ema is None else 0.98 * self.loss_ema + 0.02 * loss
+                now = time.time()
+                self.loss_hist.append((round(now, 2), self.rows_done, round(loss, 4)))
+                self.tput.append((now, self.tokens_done))
+            self.metrics_f.write(json.dumps({"t": round(time.time(), 2), "mb": mb, "loss": round(loss, 4),
+                                             "n": int(n), "rows_done": self.rows_done, "ms": round(dt * 1000),
+                                             "route": [(w["wid"], a, b) for w, a, b in route]}) + "\n")
+
+    # ------------------------------------------------------------------- eval --
+    def eval_loop(self):
+        next_at = self.rows_done + self.args.eval_every
+        first = True
+        while not self.done:
+            if not first and self.rows_done < next_at:
+                time.sleep(2); continue
+            with self.lock:
+                route = self.plan()
+            if route is None:
+                time.sleep(5); continue
+            first = False
+            next_at = self.rows_done + self.args.eval_every
+            tot, ntok, t0 = 0.0, 0, time.time()
+            try:
+                rows_all = list(range(min(self.args.eval_rows, self.test.n)))
+                for i in range(0, len(rows_all), self.args.mb_seqs):
+                    tok, pos, tgt, msk = self.test.get(rows_all[i:i + self.args.mb_seqs])
+                    act = tok.to(torch.int32)
+                    for w, a, b in route:
+                        tens = {"x": act, "pos": pos}
+                        if b == self.U:
+                            tens["y"], tens["m"] = tgt, msk
+                        r, rt = self.call(w, {"op": "fwd", "mb": -1, "a": a, "b": b, "train": False}, tens)
+                        act = rt.get("y")
+                    tot += r["loss_sum"]; ntok += r["n"]
+            except (OSError, RpcError) as e:
+                self.event("eval", f"eval aborted ({type(e).__name__}); will retry")
+                continue
+            ev = tot / max(1, ntok)
+            with self.lock:
+                self.eval_hist.append((round(time.time(), 2), self.rows_done, round(ev, 4)))
+            self.event("eval", f"eval loss {ev:.4f} on {ntok} tokens ({time.time() - t0:.0f}s, "
+                               f"{len(route)} hops)")
+
+    # ------------------------------------------------------------ checkpoints --
+    def request_save_all(self, force=False):
+        with self.lock:
+            for u in range(self.U):
+                hs = self.holders(u)
+                if not hs:
+                    continue
+                best = max(hs, key=lambda w: w["stats"].get("steps", {}).get(str(u), 0))
+                steps = best["stats"].get("steps", {}).get(str(u), 0)
+                ck = self.ckpt_index.get(str(u))
+                if not force and (steps == 0 or (ck and ck.get("by") == best["wid"] and ck.get("steps") == steps)):
+                    continue                       # unchanged since the last save (or still the base weights)
+                self.pending_save.setdefault(best["wid"], set()).add(u)
+
+    def final_saved(self):
+        if self.final_requested is None:
+            return False
+        return all(str(u) in self.ckpt_index and self.ckpt_index[str(u)]["time"] >= self.final_requested
+                   for u in range(self.U))
+
+    def housekeeping_loop(self):
+        last_ckpt, last_state, last_prog = time.time(), 0, time.time()
+        while True:
+            now = time.time()
+            with self.lock:
+                for w in self.workers.values():               # detect deaths
+                    if w["status"] in ("ready", "leaving") and now - w["last_hb"] > self.args.ttl:
+                        old = w["status"]
+                        w["status"] = "dead" if old == "ready" else "left"
+                        lost = [u for u in range(w["start"], w["end"]) if not self.holders(u)]
+                        self.event("dead" if old == "ready" else "leave",
+                                   f"{w['wid']} ({w['gpu']} on {w['host']}) "
+                                   f"{'stopped heart-beating' if old == 'ready' else 'left'}"
+                                   + (f"; units {lost} now uncovered" if lost else ""))
+                    elif w["status"] == "loading" and now - w["joined"] > self.args.load_timeout:
+                        w["status"] = "dead"
+                        self.event("dead", f"{w['wid']} never finished loading")
+                if not self.done and self.rows_done >= self.total_rows and not self.inflight:
+                    self.done = True
+                    self.status = "finished: saving final checkpoint"
+                    self.event("done", f"training finished ({self.rows_done} sequences); final save requested")
+            if self.done and self.final_requested is None:
+                self.final_requested = time.time()
+                self.request_save_all(force=True)
+            if self.done and self.final_saved() and self.status != "finished":
+                self.status = "finished"
+                self.event("done", f"final checkpoint complete in {self.ckpt_dir} "
+                                   f"(export: python swarm/export_hf.py --run-dir {self.args.run_dir})")
+            if now - last_ckpt > self.args.ckpt_every and not self.done:
+                self.request_save_all(); last_ckpt = now
+                self.event("ckpt", "periodic checkpoint requested")
+            if now - last_state > 2:
+                try:
+                    atomic_write_json(os.path.join(self.args.run_dir, "state.json"), self.snapshot())
+                except Exception as e:
+                    log("state write failed:", e)
+                last_state = now
+            if now - last_prog > 15:
+                self.save_progress(); self.metrics_f.flush(); last_prog = now
+            time.sleep(1.0)
+
+    # --------------------------------------------------------------- snapshot --
+    def snapshot(self):
+        with self.lock:
+            now = time.time()
+            # throughput over the last 30 s
+            tok_s = 0.0
+            if len(self.tput) >= 2:
+                old = next((p for p in self.tput if now - p[0] <= 30), self.tput[0])
+                tok_s = (self.tput[-1][1] - old[1]) / max(1e-3, now - old[0]) if now - self.tput[-1][0] < 60 else 0
+            frac = self.rows_done / max(1, self.total_rows)
+            rate_rows = tok_s / self.train.seq if tok_s else 0
+            eta = (self.total_rows - self.rows_done) / rate_rows if rate_rows else None
+            # throughput history: tokens/s over 30 s windows, one point every ~10 s
+            th, pts = [], list(self.tput)
+            if pts:
+                j = 0
+                for i in range(0, len(pts)):
+                    while pts[i][0] - pts[j][0] > 30:
+                        j += 1
+                    if i == len(pts) - 1 or not th or pts[i][0] - th[-1][0] >= 10:
+                        span = pts[i][0] - pts[j][0]
+                        th.append((round(pts[i][0], 1), round((pts[i][1] - pts[j][1]) / span, 1) if span > 1 else 0.0))
+            lh = self.loss_hist
+            stride = max(1, len(lh) // 1500)
+            workers = []
+            for w in sorted(self.workers.values(), key=lambda w: (w["start"], w["wid"])):
+                if w["status"] in ("dead", "left") and now - w["last_hb"] > 600:
+                    continue
+                s = w["stats"]
+                steps = list((s.get("steps") or {}).values()) or [0]
+                workers.append({
+                    "wid": w["wid"], "host": w["host"], "gpu": w["gpu"], "partition": w["partition"],
+                    "job": w["job"], "start": w["start"], "end": w["end"], "status": w["status"],
+                    "banned": max(0, self.banned.get(w["wid"], 0) - now), "mem": w["mem"],
+                    "mem_alloc": s.get("mem_alloc"), "mem_peak": s.get("mem_peak"), "util": s.get("util"),
+                    "busy": w.get("busy_frac", 0), "power": s.get("power_w"), "temp": s.get("temp_c"),
+                    "fwd_ms": s.get("fwd_ms"), "bwd_ms": s.get("bwd_ms"), "ms_pw": w["ms_pw"],
+                    "inflight": w["inflight"], "queue": s.get("queue", 0), "stale": s.get("stale"),
+                    "stale_max": s.get("stale_max"), "steps_min": min(steps), "steps_max": max(steps),
+                    "loss": s.get("loss"), "gnorm": s.get("gnorm"), "lr": s.get("lr"),
+                    "rate_in": w["rate_in"], "rate_out": w["rate_out"], "tflops": w["tflops"], "bf16": w["bf16"],
+                    "uptime": s.get("uptime"), "done_mb": w["done_mb"], "fwd": s.get("fwd"), "bwd": s.get("bwd"),
+                    "avg_rounds": s.get("avg_rounds"), "fails": w["fails"], "cache_miss": s.get("cache_miss"),
+                    "age": now - w["last_hb"], "hist": list(w["hist"])[-60:]})
+            units = []
+            for u in range(self.U):
+                hs = [w["wid"] for w in self.live() if w["start"] <= u < w["end"]]
+                ck = self.ckpt_index.get(str(u))
+                units.append({"u": u, "name": unit_name(self.cfg, u), "w8": round(self.w8[u], 2),
+                              "holders": hs, "ckpt_steps": ck["steps"] if ck else None,
+                              "ckpt_age": now - ck["time"] if ck else None})
+            infl = [{"mb": m["mb"], "route": m["route"], "seg": m["seg"], "phase": m["phase"],
+                     "age": now - m["t0"]} for m in self.inflight.values()]
+            gpus = {}
+            for w in self.live():
+                gpus[w["gpu"]] = gpus.get(w["gpu"], 0) + 1
+            return {
+                "run": {"name": os.path.basename(os.path.abspath(self.args.run_dir)), "t0": self.t0, "now": now,
+                        "status": self.status, "model": os.path.basename(self.args.model_dir.rstrip("/")),
+                        "n_units": self.U, "seq": self.train.seq, "mb_seqs": self.args.mb_seqs,
+                        "hparams": self.hparams, "coord": my_host(), "epochs": self.args.epochs},
+                "progress": {"rows_done": self.rows_done, "rows_total": self.total_rows, "frac": frac,
+                             "epoch": self.epoch, "eta_s": eta, "tokens": self.tokens_done,
+                             "loss_tokens": self.loss_tokens_done},
+                "kpi": {"loss_ema": self.loss_ema, "eval": self.eval_hist[-1][2] if self.eval_hist else None,
+                        "tok_s": tok_s, "dropped": self.dropped, "inflight": len(self.inflight),
+                        "inflight_limit": self.current_limit(), "workers": len(self.live()), "gpus": gpus,
+                        "bytes_sent": self.bytes_sent, "bytes_recv": self.bytes_recv, "mb": self.mb_counter},
+                "loss": lh[::stride][-1500:] + (lh[-1:] if lh else []),
+                "tput": th[-500:],
+                "eval": self.eval_hist,
+                "workers": workers, "units": units, "inflight": infl,
+                "events": list(self.events)[-120:],
+            }
+
+    # -------------------------------------------------------------- dashboard --
+    def http(self):
+        coord = self
+        html_path = os.path.join(HERE, "dashboard.html")
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, code, body, ctype):
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                u = urlparse(self.path)
+                if u.path in ("/", "/index.html"):
+                    with open(html_path, "rb") as f:
+                        self._send(200, f.read(), "text/html; charset=utf-8")
+                elif u.path == "/api/state":
+                    self._send(200, json.dumps(coord.snapshot()).encode(), "application/json")
+                elif u.path == "/api/set":
+                    q = parse_qs(u.query)
+                    if "inflight" in q:
+                        coord.inflight_limit = max(0, int(q["inflight"][0]))
+                        coord.event("control", f"in-flight micro-batches set to "
+                                               f"{coord.inflight_limit or 'auto'} from the dashboard")
+                    self._send(200, b'{"ok":true}', "application/json")
+                else:
+                    self._send(404, b"not found", "text/plain")
+
+        port = self.args.http_port
+        for p in [port] + [0]:
+            try:
+                srv = ThreadingHTTPServer(("0.0.0.0", p), H)
+                break
+            except OSError:
+                continue
+        self.http_port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    # -------------------------------------------------------------------- run --
+    def run(self):
+        os.makedirs(self.args.run_dir, exist_ok=True)
+        _, port = serve(self.args.port, self.handle)
+        self.http()
+        addr = f"{my_host()}:{port}"
+        atomic_write_json(os.path.join(self.args.run_dir, "run_config.json"),
+                          {**vars(self.args), "model_dir": os.path.abspath(self.args.model_dir),
+                           "data_dir": os.path.abspath(self.args.data_dir)})
+        with open(os.path.join(self.args.run_dir, "coord.addr"), "w") as f:
+            f.write(addr)
+        with open(os.path.join(self.args.run_dir, "dashboard.url"), "w") as f:
+            f.write(f"http://{my_host()}:{self.http_port}/\n")
+        self.event("start", f"coordinator at {addr}, dashboard http://{my_host()}:{self.http_port}/ ; "
+                            f"{self.train.n} train rows x {self.args.epochs} epoch(s), "
+                            f"{self.U} units, micro-batch {self.args.mb_seqs}x{self.train.seq} tokens")
+        threading.Thread(target=self.housekeeping_loop, daemon=True).start()
+        threading.Thread(target=self.eval_loop, daemon=True).start()
+        for k in range(self.args.max_inflight):
+            threading.Thread(target=self.trainer_loop, args=(k,), daemon=True).start()
+        while not (self.done and self.status == "finished"):
+            time.sleep(1)
+        self.save_progress()
+        atomic_write_json(os.path.join(self.args.run_dir, "state.json"), self.snapshot())
+        try:
+            os.remove(os.path.join(self.args.run_dir, "coord.addr"))   # no worker may join a finished run
+        except FileNotFoundError:
+            pass
+        log(f"finished; dashboard stays up {self.args.linger:.0f}s")
+        time.sleep(self.args.linger)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run-dir", required=True)
+    ap.add_argument("--model-dir", required=True)
+    ap.add_argument("--data-dir", required=True)
+    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--http-port", type=int, default=8080)
+    # data / schedule
+    ap.add_argument("--epochs", type=float, default=1.0)
+    ap.add_argument("--max-rows", type=int, default=0, help="stop after N sequences (overrides epochs)")
+    ap.add_argument("--mb-seqs", type=int, default=1, help="sequences per micro-batch")
+    ap.add_argument("--inflight", type=int, default=0, help="micro-batches in flight (0 = auto: 2 x workers)")
+    ap.add_argument("--max-inflight", type=int, default=64)
+    # optimizer (sent to every worker)
+    ap.add_argument("--lr", type=float, default=1e-5)
+    ap.add_argument("--beta1", type=float, default=0.9)
+    ap.add_argument("--beta2", type=float, default=0.95)
+    ap.add_argument("--wd", type=float, default=0.0)
+    ap.add_argument("--clip", type=float, default=1.0)
+    ap.add_argument("--warmup", type=int, default=20, help="per-unit optimizer steps of warm-up")
+    ap.add_argument("--min-lr-frac", type=float, default=0.1)
+    ap.add_argument("--target-batch", type=int, default=32, help="sequences per optimizer step (per unit)")
+    ap.add_argument("--nesterov", action="store_true", help="NAdam (course brick 6) instead of AdamW")
+    ap.add_argument("--avg-every", type=int, default=4, help="unit steps between gossip-averaging rounds")
+    ap.add_argument("--n-shards", type=int, default=4, help="each round averages 1/n of a unit")
+    # planner / router
+    ap.add_argument("--max-units", type=int, default=12, help="max units per worker (forces a pipeline)")
+    ap.add_argument("--worker-cache", type=int, default=8)
+    ap.add_argument("--hop-ms", type=float, default=15.0, help="router's cost of one network hop")
+    ap.add_argument("--ttl", type=float, default=8.0)
+    ap.add_argument("--load-timeout", type=float, default=1800)
+    ap.add_argument("--ban-s", type=float, default=15.0)
+    ap.add_argument("--rpc-timeout", type=float, default=300.0)
+    # eval / ckpt
+    ap.add_argument("--eval-every", type=int, default=512, help="sequences between evals")
+    ap.add_argument("--eval-rows", type=int, default=64)
+    ap.add_argument("--ckpt-every", type=float, default=1800, help="seconds")
+    ap.add_argument("--linger", type=float, default=600)
+    # simulated internet on the trainers' uplink
+    ap.add_argument("--mbps", type=float, default=0)
+    ap.add_argument("--latency-ms", type=float, default=0)
+    ap.add_argument("--threads", type=int, default=4)
+    args = ap.parse_args()
+    torch.set_num_threads(args.threads)
+    os.makedirs(args.run_dir, exist_ok=True)
+    Coordinator(args).run()
+
+
+if __name__ == "__main__":
+    main()
