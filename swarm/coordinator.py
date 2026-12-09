@@ -105,7 +105,9 @@ class Coordinator:
         self.cursor = 0                   # next row in the current epoch's permutation
         self.epoch = 0
         self.retry_rows = deque()
-        self.loss_hist = []               # (t, rows_done, loss)
+        self.loss_hist = []               # (t, rows_done, loss) per micro-batch
+        self.step_hist = []               # (t, step, rows_done, loss, loss_tokens, micro-batches) per training step
+        self.step_acc = [0.0, 0, 0]       # loss_sum, loss tokens, micro-batches of the step being filled
         self.eval_hist = []
         self.tput = deque(maxlen=20000)    # (t, tokens_done)
         self.loss_ema = None
@@ -151,13 +153,14 @@ class Coordinator:
         self.mb_counter, self.tokens_done = p["mb_counter"], p.get("tokens_done", 0)
         self.loss_hist, self.eval_hist = p.get("loss_hist", []), p.get("eval_hist", [])
         self.loss_ema = self.loss_hist[-1][2] if self.loss_hist else None
+        self.step_hist = p.get("step_hist", [])
         self.n_joined = p.get("n_joined", 0)
         self.event("resume", f"resumed at {self.rows_done} sequences (epoch {self.epoch})")
 
     def save_progress(self):
         with self.lock:
             p = dict(rows_done=self.rows_done, epoch=self.epoch, cursor=self.cursor, mb_counter=self.mb_counter,
-                     tokens_done=self.tokens_done, loss_hist=self.loss_hist[-20000:],
+                     tokens_done=self.tokens_done, loss_hist=self.loss_hist[-20000:], step_hist=self.step_hist,
                      eval_hist=self.eval_hist, n_joined=self.n_joined)
         atomic_write_json(os.path.join(self.args.run_dir, "progress.json"), p)
         atomic_write_json(os.path.join(self.ckpt_dir, "index.json"), self.ckpt_index)
@@ -445,7 +448,8 @@ class Coordinator:
                 if route is None:
                     unc = self.uncovered()
                     self.status = (f"waiting for workers: units {unc[:6]}{'...' if len(unc) > 6 else ''} uncovered"
-                                   if unc else "waiting (all workers banned/busy)")
+                                   if unc else "training" if self.inflight      # every queue full = saturated
+                                   else "waiting (all workers banned/busy)")
                 else:
                     self.status = "training"
             if route is None:
@@ -521,6 +525,19 @@ class Coordinator:
                 for w, _, _ in route:
                     w["done_mb"] += 1
                 self.loss_ema = loss if self.loss_ema is None else 0.98 * self.loss_ema + 0.02 * loss
+                # loss of the whole training step (target_batch sequences = one optimizer step):
+                # token-weighted over its micro-batches = sum(loss_sum) / sum(loss tokens)
+                acc = self.step_acc
+                acc[0] += float(loss_sum); acc[1] += int(n); acc[2] += 1
+                tb = self.args.target_batch
+                if self.rows_done // tb > (self.rows_done - len(rows)) // tb:
+                    step = self.rows_done // tb
+                    rec = (round(time.time(), 2), step, self.rows_done, round(acc[0] / max(1, acc[1]), 4), acc[1], acc[2])
+                    self.step_hist.append(rec)
+                    self.step_acc = [0.0, 0, 0]
+                    with open(os.path.join(self.args.run_dir, "steps.jsonl"), "a") as f:
+                        f.write(json.dumps(dict(zip(("t", "step", "rows_done", "loss", "loss_tokens", "micro_batches"),
+                                                    rec))) + "\n")
                 now = time.time()
                 self.loss_hist.append((round(now, 2), self.rows_done, round(loss, 4)))
                 self.tput.append((now, self.tokens_done))
@@ -882,6 +899,8 @@ class Coordinator:
                         "inflight_limit": self.current_limit(), "workers": len(self.live()), "gpus": gpus,
                         "bytes_sent": self.bytes_sent, "bytes_recv": self.bytes_recv, "mb": self.mb_counter},
                 "loss": lh[::stride][-1500:] + (lh[-1:] if lh else []),
+                "steps": self.step_hist[::max(1, len(self.step_hist) // 3000)][-3000:]
+                         + (self.step_hist[-1:] if len(self.step_hist) > 3000 else []),
                 "tput": th[-500:],
                 "eval": self.eval_hist,
                 "workers": workers, "units": units, "inflight": infl,

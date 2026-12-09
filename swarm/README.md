@@ -140,10 +140,10 @@ costs a single job slot.
 | `coordinator.py` | registry, planner, router, trainers, eval, checkpoints, dashboard HTTP |
 | `worker.py` | one GPU, one span; fwd / bwd (recompute) / per-unit AdamW / gossip averaging / save |
 | `scout.py` | GPU harvesting on Slurm (inventory, start, harvest --loop, status, stop) |
-| `dashboard.html` | the live platform, 3 pages: Dashboard · Free GPUs · Control |
+| `dashboard.html` | the live platform: sidebar + Overview, Training, Pipeline, Workers, Activity, Free GPUs, Control, Rotation |
 | `rotation.py` | pipeline generations: GPU pools (Slurm / local test), "enough GPUs?" check, stage count |
 | `control.py` | the Free GPUs / Control pages: cluster snapshot, start/stop fetching nodes, release jobs |
-| `serve_dashboard.py` | the same 3 pages from `state.json` on visu01, without reaching the coordinator |
+| `serve_dashboard.py` | the same pages from `state.json` on visu01, without reaching the coordinator |
 | `export_hf.py` | per-unit checkpoints → a normal HF model folder |
 | `local_demo.py` | the whole system on one CPU machine (tiny model, kill + join) |
 | `slurm/*.slurm` | coordinator, worker, and the 4×H100 smoke test |
@@ -194,7 +194,7 @@ python swarm/scout.py status --run r1                    # jobs + dashboard addr
 `start --loop` keeps running and follows the Control page. Put it in `tmux`/`screen`. You can also leave it out
 and keep `serve_dashboard.py` running on visu01 instead: that also executes the Control page.
 
-**4. Live dashboard: 3 pages.** `scout.py status --run r1` prints the address and the ssh tunnel to use.
+**4. Live dashboard.** `scout.py status --run r1` prints the address and the ssh tunnel to use.
 The link ends in `?key=...`, the control key from `runs/r1/control.key` (mode 600). Only a browser that
 opened the link **with** the key can change anything; without it the pages are read-only. Keep the link
 private: anyone on the network who has it can submit or cancel your jobs.
@@ -202,11 +202,20 @@ private: anyone on the network who has it can submit or cancel your jobs.
 - Or on visu01: `python swarm/serve_dashboard.py --run-dir runs/r1`, then
   `ssh -N -L 8080:127.0.0.1:8080 iseddik@factoryia` and open the URL it prints.
 
-| page | what is on it |
-|---|---|
-| **Dashboard** (`#dashboard`) | progress / ETA, train and eval loss, tokens/s; the **pipeline map** (one bar per worker over its units, micro-batches going forward ● and back ○, GPU busy); per-worker table; event log |
-| **Free GPUs** (`#gpus`) | every GPU node: used by others / this run / free, state, the partition that would be used, why a free GPU is not usable; free GPUs by type; your Slurm limits and job slots; **what "Harvest now" would submit** (refreshed every 10 s) |
-| **Control** (`#control`) | **▶ Start / ■ Stop fetching nodes**, ⟳ Harvest now; settings (interval, max GPUs, max per node, GPU types to never take, partitions, job time limit); micro-batches in flight; the run's Slurm jobs with **release** buttons (the workers save their sole units, then leave) and "cancel pending"; the control log |
+The page is minimal: a left **sidebar** (☰ collapses it; under 900 px it becomes a drawer) and,
+on the **Overview**, only the work in progress. Everything else is one click away in the sidebar.
+The ◐ button switches light / dark.
+
+| sidebar | page | what is on it |
+|---|---|---|
+| | **Overview** (`#overview`, old `#dashboard` still works) | state and step N of M, ETA, progress line; last-step train loss (large) with its trend; eval loss, tokens/s, GPUs / stages, generation; training loss chart (each micro-batch as a faint line, each step as a point, eval in blue); "Running on": the current pipeline as one strip (GPU type per stage); the 3 latest events |
+| Run | **Training** (`#training`) | run settings, step / eval / sequences / tokens / bytes figures, the loss chart large, throughput |
+| | **Pipeline** (`#pipeline`) | stages, GPUs, micro-batches in flight, bottleneck, coverage; the **stage flow** (one column per stage, its GPUs as replicas with busy %, memory and the micro-batches on them ● forward ○ backward; the busiest stage marked "bottleneck"); a **layer map** (which stage holds each layer, number of copies, uncovered layers); spare copies and workers that left |
+| | **Workers** (`#workers`) | GPU types in the swarm, per-worker table (status, generation, units, busy, memory, timings, network) |
+| | **Activity** (`#activity`) | full event log |
+| Cluster | **Free GPUs** (`#gpus`) | every GPU node: used by others / this run / free, state, the partition that would be used, why a free GPU is not usable; free GPUs by type; your Slurm limits and job slots; **what "Harvest now" would submit** (refreshed every 10 s) |
+| Operate | **Control** (`#control`) | **Start / Stop fetching nodes**, Harvest now; settings (interval, max GPUs, max per node, GPU types to never take, partitions, job time limit); micro-batches in flight; the run's Slurm jobs with **release** buttons and "cancel pending"; the control log |
+| | **Rotation** (`#rotation`) | current pipeline generation, every-N-steps and caps settings, "switch now", history of switches |
 
 *Stop fetching* only stops asking for **new** nodes: the swarm keeps the GPUs it has. To shrink it,
 *release* jobs one by one: a released node is not re-taken by harvesting for 2 h (the Free GPUs page says

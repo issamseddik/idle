@@ -3,246 +3,415 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Swarm training · live</title>
+<title>Axiom · live</title>
 <style>
+/* ---------------------------------------------------------------------------
+   Minimal, monochrome: ink on white, hairlines instead of boxes, colour only
+   for data identity (GPU types) and status. Palette validated in both modes.
+   --------------------------------------------------------------------------- */
 .viz-root {
   color-scheme: light;
-  --bg: #f6f6f4; --surface-1: #ffffff; --surface-2: #f0f0ee; --border: #e2e2df;
-  --text-primary: #191919; --text-secondary: #666666; --grid: #ececea;
+  --bg: #ffffff; --side: #f9f9f9; --surface-1: #ffffff; --surface-2: #f4f4f4; --hover: #efefef;
+  --border: #e8e8e8; --grid: #eeeeee; --axis: #c2c2c2;
+  --text-primary: #0d0d0d; --text-secondary: #6b6b6b; --good-text: #006c10;
+  --btn: #0d0d0d; --btn-ink: #ffffff;
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
   --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
-  --seq-0: #f0f0ee; --seq-1: #b6d5f8; --seq-2: #6aabf1; --seq-3: #257de0; --seq-4: #1757ac;
+  --seq-0: #f4f4f4; --seq-1: #b6d5f8; --seq-2: #6aabf1; --seq-3: #257de0; --seq-4: #1757ac;
   --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
     color-scheme: dark;
-    --bg: #111111; --surface-1: #191919; --surface-2: #222222; --border: #2e2e2e;
-    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626;
+    --bg: #121212; --side: #171717; --surface-1: #121212; --surface-2: #1f1f1f; --hover: #242424;
+    --border: #2a2a2a; --grid: #232323; --axis: #474747;
+    --text-primary: #ececec; --text-secondary: #9b9b9b; --good-text: #53c556;
+    --btn: #ececec; --btn-ink: #0d0d0d;
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
     --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
-    --seq-0: #262626; --seq-1: #0f4a96; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #84b9f3;
+    --seq-0: #1f1f1f; --seq-1: #0f4a96; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #84b9f3;
   }
 }
 :root[data-theme="dark"] .viz-root {
   color-scheme: dark;
-  --bg: #111111; --surface-1: #191919; --surface-2: #222222; --border: #2e2e2e;
-  --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626;
+  --bg: #121212; --side: #171717; --surface-1: #121212; --surface-2: #1f1f1f; --hover: #242424;
+  --border: #2a2a2a; --grid: #232323; --axis: #474747;
+  --text-primary: #ececec; --text-secondary: #9b9b9b; --good-text: #53c556;
+  --btn: #ececec; --btn-ink: #0d0d0d;
   --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
   --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
-  --seq-0: #262626; --seq-1: #0f4a96; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #84b9f3;
+  --seq-0: #1f1f1f; --seq-1: #0f4a96; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #84b9f3;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-.viz-root { background: var(--bg); color: var(--text-primary); min-height: 100vh;
-  font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  padding: 16px 20px 40px; font-variant-numeric: tabular-nums; }
-header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
-h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
-h2 { font-size: 13px; margin: 0 0 10px; font-weight: 600; }
+.viz-root { background: var(--bg); color: var(--text-primary); min-height: 100vh; display: flex;
+  font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
 .muted { color: var(--text-secondary); }
-.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
-  background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; }
-.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
-.grid { display: grid; gap: 12px; }
-.kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
-.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; min-width: 0; }
-.kpi .label { color: var(--text-secondary); font-size: 12px; }
-.kpi .value { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; margin-top: 2px; }
+.num, td.num, th.num { font-variant-numeric: tabular-nums; }
+
+/* ---- sidebar ---- */
+#side { width: 248px; flex: none; background: var(--side); height: 100vh; position: sticky; top: 0;
+  display: flex; flex-direction: column; padding: 18px 12px 14px; transition: width .18s ease, padding .18s ease; overflow: hidden; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 2px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; }
+.brand .mark { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text-primary); position: relative; flex: none; }
+.brand .mark::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--text-primary); }
+#title { padding: 0 10px 16px 38px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-nav { display: flex; flex-direction: column; gap: 1px; overflow-y: auto; flex: 1; }
+.side-nav .sec { font-size: 12px; color: var(--text-secondary); padding: 16px 10px 6px; white-space: nowrap; }
+.side-nav a { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 10px; text-decoration: none;
+  color: var(--text-primary); white-space: nowrap; font-size: 14px; }
+.side-nav a:hover { background: var(--hover); }
+.side-nav a.on { background: var(--hover); font-weight: 600; }
+.side-nav a .ico { width: 18px; text-align: center; color: var(--text-secondary); flex: none; font-size: 13px; }
+.side-nav .badge { margin-left: auto; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.side-foot { border-top: 1px solid var(--border); padding: 12px 10px 0; display: flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; }
+.side-foot #keyinfo { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.viz-root.collapsed #side { width: 0; padding-left: 0; padding-right: 0; }
+
+/* ---- main column ---- */
+.main { flex: 1; min-width: 0; }
+.topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 28px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
+.topbar .ptitle { font-weight: 600; font-size: 15px; }
+.topbar #status { margin-left: auto; font-size: 13px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.iconbtn { border: 0; background: transparent; color: var(--text-secondary); font-size: 18px; width: 34px; height: 34px; border-radius: 10px; cursor: pointer; padding: 0; }
+.iconbtn:hover { background: var(--hover); color: var(--text-primary); }
+.page { max-width: 1180px; margin: 0 auto; padding: 12px 28px 80px; }
+.page.wide { max-width: none; }
+.page[hidden] { display: none !important; }
+h1 { font-size: 34px; line-height: 1.15; margin: 0; font-weight: 600; letter-spacing: -0.025em; }
+h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; letter-spacing: -0.005em; }
+h2 .muted, .block-h .muted { font-weight: 400; font-size: 13px; }
+.lead { color: var(--text-secondary); font-size: 15px; margin: 8px 0 0; }
+.eyebrow { font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; }
+
+/* ---- overview ---- */
+.ov-head { padding: 28px 0 8px; }
+.progress { height: 2px; background: var(--border); margin-top: 22px; border-radius: 1px; overflow: hidden; }
+.progress > i { display: block; height: 100%; background: var(--text-primary); transition: width .6s ease; }
+.hero-row { display: grid; grid-template-columns: minmax(240px, 1.1fr) 2fr; gap: 40px; align-items: end; padding: 40px 0 36px; border-bottom: 1px solid var(--border); }
+.hero .label, .fig .label { font-size: 13px; color: var(--text-secondary); }
+.hero-num { font-size: 72px; line-height: 1; font-weight: 500; letter-spacing: -0.04em; margin: 10px 0 10px; }
+.hero .sub { font-size: 13px; color: var(--text-secondary); }
+.delta-good { color: var(--good-text); }
+.figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
+.fig .value { font-size: 26px; font-weight: 500; letter-spacing: -0.02em; margin-top: 6px; white-space: nowrap; }
+.fig .value small { font-size: 14px; color: var(--text-secondary); font-weight: 400; letter-spacing: 0; }
+.fig .sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.block { padding: 32px 0; border-bottom: 1px solid var(--border); }
+.block:last-child { border-bottom: 0; }
+.block-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px; font-weight: 600; font-size: 15px; }
+.block-h a, .link { margin-left: auto; font-weight: 400; font-size: 13px; color: var(--text-secondary); text-decoration: none; }
+.block-h a:hover, .link:hover { color: var(--text-primary); }
+.strip { display: flex; gap: 3px; height: 44px; }
+.strip > div { border-radius: 10px; background: var(--surface-2); display: flex; flex-direction: column; justify-content: center; padding: 0 10px; min-width: 0; overflow: hidden;
+  font-size: 12px; line-height: 1.25; white-space: nowrap; }
+.strip > div b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.strip > div span { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
+.strip .gap { border: 1px dashed var(--critical); color: var(--critical); }
+.strip-sub { font-size: 13px; color: var(--text-secondary); margin-top: 12px; }
+.latest .ev { grid-template-columns: 74px 1fr; }
+
+/* ---- secondary pages ---- */
+.page-head { padding: 28px 0 28px; }
+.grid { display: grid; gap: 16px; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 16px; }
+.row2 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); margin-bottom: 16px; }
+.row2.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 1100px) { .row2, .row2.even { grid-template-columns: 1fr; } .hero-row { grid-template-columns: 1fr; gap: 28px; } }
+@media (max-width: 720px) { .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hero-num { font-size: 56px; } }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; min-width: 0; margin-bottom: 16px; }
+.grid > .card { margin-bottom: 0; }
+.kpi .label { color: var(--text-secondary); font-size: 13px; }
+.kpi .value { font-size: 26px; font-weight: 500; letter-spacing: -0.02em; margin-top: 4px; }
 .kpi .sub { color: var(--text-secondary); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin-top: 8px; }
-.bar > i { display: block; height: 100%; background: var(--s1); border-radius: 3px; }
-.row2 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); margin-bottom: 12px; }
-@media (max-width: 1100px) { .row2 { grid-template-columns: 1fr; } }
+.bar { height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; margin-top: 10px; }
+.bar > i { display: block; height: 100%; background: var(--text-primary); border-radius: 2px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; }
 svg { display: block; width: 100%; overflow: visible; }
-svg text { fill: var(--text-secondary); font-size: 11px; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
 .axis line, .gridline { stroke: var(--grid); }
-.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+.legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
-.swatch-line { width: 14px; height: 2px; border-radius: 1px; display: inline-block; }
-#tip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface-1); color: var(--text-primary);
-  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.18);
-  display: none; max-width: 340px; }
+.swatch-line { width: 16px; height: 2px; border-radius: 1px; display: inline-block; }
+#tip { position: fixed; pointer-events: none; z-index: 20; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; font-size: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.12);
+  display: none; max-width: 360px; }
 #tip b { font-weight: 600; }
-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-th { text-align: left; font-weight: 500; color: var(--text-secondary); padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-td { padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
-td.num, th.num { text-align: right; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 400; color: var(--text-secondary); padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; font-size: 12px; }
+td { padding: 9px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
 tr:hover td { background: var(--surface-2); }
-.mini { display: inline-block; width: 60px; height: 6px; border-radius: 3px; background: var(--surface-2); vertical-align: middle; overflow: hidden; }
-.mini > i { display: block; height: 100%; background: var(--s1); }
-.status { display: inline-flex; align-items: center; gap: 5px; }
-.events { max-height: 330px; overflow: auto; font-size: 12px; }
-.ev { display: grid; grid-template-columns: 62px 70px 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--grid); }
-.ev .k { color: var(--text-secondary); }
-.controls { display: inline-flex; align-items: center; gap: 6px; }
-button { font: inherit; font-size: 12px; background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--border);
-  border-radius: 6px; padding: 2px 9px; cursor: pointer; }
-button:hover { border-color: var(--text-secondary); }
+.mini { display: inline-block; width: 56px; height: 4px; border-radius: 2px; background: var(--surface-2); vertical-align: middle; overflow: hidden; }
+.mini > i { display: block; height: 100%; background: var(--text-primary); }
+.status { display: inline-flex; align-items: center; gap: 6px; }
+.events { max-height: 560px; overflow: auto; font-size: 13px; }
+.ev { display: grid; grid-template-columns: 74px 92px 1fr; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--grid); }
+.ev:last-child { border-bottom: 0; }
+.ev .k { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.controls { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+button { font: inherit; font-size: 13px; background: transparent; color: var(--text-primary); border: 1px solid var(--border);
+  border-radius: 999px; padding: 5px 14px; cursor: pointer; transition: background .12s; }
+button:hover { background: var(--hover); }
+button.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); font-weight: 500; }
+button.primary:hover { opacity: .86; background: var(--btn); }
+button.big { padding: 8px 18px; font-size: 14px; }
+button.danger { color: var(--critical); }
+button:disabled { opacity: .35; cursor: not-allowed; }
 .scroll { overflow-x: auto; }
 .lbl-in { fill: #fff; font-size: 11px; font-weight: 600; pointer-events: none; }
-.toggle { margin-left: auto; }
-nav.tabs { display: flex; gap: 4px; margin: -4px 0 14px; border-bottom: 1px solid var(--border); }
-nav.tabs a { padding: 8px 14px; color: var(--text-secondary); text-decoration: none; font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; }
-nav.tabs a:hover { color: var(--text-primary); }
-nav.tabs a.on { color: var(--text-primary); border-bottom-color: var(--s1); }
-nav.tabs .badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); font-size: 11px; text-align: center; }
-.page[hidden] { display: none !important; }
-.seg { display: flex; height: 10px; border-radius: 3px; overflow: hidden; background: var(--surface-2); min-width: 120px; gap: 2px; }
+.seg { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-2); min-width: 120px; gap: 2px; }
 .seg > i { display: block; height: 100%; }
-.big-toggle { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-.big-toggle .state { font-size: 22px; font-weight: 650; }
-button.primary { background: var(--s1); border-color: var(--s1); color: #fff; padding: 6px 16px; font-size: 13px; font-weight: 600; }
-button.danger { color: var(--critical); }
-button.big { padding: 6px 16px; font-size: 13px; }
-button:disabled { opacity: .45; cursor: not-allowed; }
-.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 16px; }
-.form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
-.form input[type=number], .form input[type=text] { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); }
+.big-toggle { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.big-toggle .state { font-size: 26px; font-weight: 500; letter-spacing: -0.02em; }
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 18px; }
+.form label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.form input[type=number], .form input[type=text] { font: inherit; font-size: 14px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+.form input:focus { outline: none; border-color: var(--text-secondary); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chips label { flex-direction: row; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text-primary); cursor: pointer; }
-.note { padding: 8px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; }
-.row3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); margin-bottom: 12px; }
-@media (max-width: 1100px) { .row3 { grid-template-columns: 1fr; } }
+.chips label { flex-direction: row; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-primary); cursor: pointer; font-size: 13px; }
+.note { padding: 12px 16px; border-radius: 12px; background: var(--surface-2); font-size: 13px; margin-bottom: 16px; }
+#toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--btn); color: var(--btn-ink); padding: 9px 18px;
+  border-radius: 999px; font-size: 13px; z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 80vw; }
+#toast.on { opacity: 1; }
+code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+
+/* ---- pipeline */
+.p-figs { padding: 4px 0 32px; border-bottom: 1px solid var(--border); grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .p-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.flow { display: flex; align-items: stretch; overflow-x: auto; padding-bottom: 6px; }
+.stage { flex: var(--u) 1 0; min-width: 190px; border: 1px solid var(--border); border-radius: 16px; padding: 16px 16px 10px; display: flex; flex-direction: column; }
+.stage.slow { border-color: var(--text-primary); }
+.stage-h { display: flex; align-items: baseline; gap: 8px; }
+.stage-h b { font-size: 15px; font-weight: 600; }
+.stage-h .tag { margin-left: auto; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--btn); color: var(--btn-ink); }
+.stage-r { font-size: 12px; color: var(--text-secondary); margin: 2px 0 12px; }
+.stage-ms { font-size: 22px; font-weight: 500; letter-spacing: -0.02em; margin-bottom: 10px; }
+.stage-ms small { font-size: 12px; color: var(--text-secondary); font-weight: 400; letter-spacing: 0; }
+.link-arrow { flex: none; width: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-secondary); font-size: 11px; gap: 2px; }
+.link-arrow .ar { font-size: 16px; line-height: 1; color: var(--text-primary); }
+.wk { border-top: 1px solid var(--grid); padding: 10px 0 8px; cursor: default; }
+.wk-1 { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.wk-1 .g { font-weight: 600; }
+.wk-1 .id { color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-1 .t { margin-left: auto; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wk-2 { display: grid; grid-template-columns: 34px 1fr 40px; gap: 6px; align-items: center; font-size: 11px; color: var(--text-secondary); margin-top: 6px; }
+.wk-2 .bar { margin: 0; height: 3px; }
+.wk-mb { display: flex; gap: 4px; min-height: 12px; margin-top: 7px; flex-wrap: wrap; }
+.mb { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--text-primary); }
+.mb.f { background: var(--text-primary); }
+.wk.loading { opacity: .5; }
+.wk .warn { color: var(--critical); }
+
+/* ---- narrow screens: sidebar becomes a drawer ---- */
+@media (max-width: 900px) {
+  #side { position: fixed; left: 0; top: 0; z-index: 40; box-shadow: 0 0 40px rgba(0,0,0,.18); transform: translateX(-105%); transition: transform .2s ease; width: 260px; }
+  .viz-root.drawer #side { transform: none; }
+  .viz-root.collapsed #side { width: 260px; padding: 18px 12px 14px; }
+  .topbar, .page { padding-left: 18px; padding-right: 18px; }
+}
 </style>
 </head>
 <body>
 <div class="viz-root" id="root">
-  <header>
-    <h1 id="title">Swarm training</h1>
-    <span class="pill" id="status"><span class="dot"></span><span>connecting…</span></span>
-    <span class="muted" id="meta"></span>
-    <span class="toggle controls"><span class="muted" id="keyinfo"></span><button id="theme" title="toggle light/dark">◐ theme</button></span>
-  </header>
-  <nav class="tabs">
-    <a href="#dashboard" data-page="dashboard">Dashboard</a>
-    <a href="#gpus" data-page="gpus">Free GPUs<span class="badge" id="badge-free">–</span></a>
-    <a href="#control" data-page="control">Control<span class="badge" id="badge-fetch">–</span></a>
-  </nav>
+  <aside id="side">
+    <div class="brand"><span class="mark"></span>Axiom</div>
+    <div id="title">connecting…</div>
+    <nav class="side-nav">
+      <a href="#overview" data-page="overview"><span class="ico">◎</span>Overview</a>
+      <div class="sec">Run</div>
+      <a href="#training" data-page="training"><span class="ico">∿</span>Training</a>
+      <a href="#pipeline" data-page="pipeline"><span class="ico">≡</span>Pipeline</a>
+      <a href="#workers" data-page="workers"><span class="ico">▦</span>Workers<span class="badge" id="badge-workers"></span></a>
+      <a href="#activity" data-page="activity"><span class="ico">↻</span>Activity</a>
+      <div class="sec">Cluster</div>
+      <a href="#gpus" data-page="gpus"><span class="ico">◇</span>Free GPUs<span class="badge" id="badge-free">–</span></a>
+      <div class="sec">Operate</div>
+      <a href="#control" data-page="control"><span class="ico">⏻</span>Control<span class="badge" id="badge-fetch">–</span></a>
+      <a href="#rotation" data-page="rotation"><span class="ico">⟳</span>Rotation<span class="badge" id="badge-rot"></span></a>
+    </nav>
+    <div class="side-foot"><span class="muted" id="keyinfo"></span><button id="theme" title="light / dark">◐</button></div>
+  </aside>
 
-  <main class="page" id="page-dashboard">
-
-  <section class="grid kpis" id="kpis"></section>
-
-  <section class="grid row2">
-    <div class="card">
-      <h2>Loss <span class="muted" style="font-weight:400">· per micro-batch, by sequences trained</span></h2>
-      <div class="legend" id="loss-legend"></div>
-      <svg id="loss" height="260"></svg>
+  <div class="main">
+    <div class="topbar">
+      <button class="iconbtn" id="side-toggle" title="sidebar">☰</button>
+      <span class="ptitle" id="ptitle">Overview</span>
+      <span id="status">connecting…</span>
     </div>
-    <div class="card">
-      <h2>Throughput <span class="muted" style="font-weight:400">· tokens/s (30 s window)</span></h2>
-      <svg id="tput" height="120"></svg>
-      <h2 style="margin-top:14px">GPUs in the swarm</h2>
-      <div id="gpu-mix"></div>
-    </div>
-  </section>
 
-  <section class="card" style="margin-bottom:12px">
-    <h2>Pipeline map <span class="muted" style="font-weight:400">· each bar is a worker holding units [a, b); ● = micro-batch going forward, ○ = coming back; strip under each bar = GPU busy</span></h2>
-    <div class="legend" id="gpu-legend"></div>
-    <div class="scroll"><svg id="pipe" height="200"></svg></div>
-  </section>
-
-  <section class="grid row2">
-    <div class="card scroll">
-      <h2>Workers</h2>
-      <table id="wtable"></table>
-    </div>
-    <div class="card">
-      <h2>Events</h2>
-      <div class="events" id="events"></div>
-    </div>
-  </section>
-  </main>
-
-  <!-- ===================== page 2: free GPUs now ===================== -->
-  <main class="page" id="page-gpus" hidden>
-    <section class="grid kpis" id="g-kpis"></section>
-    <div class="note" id="g-note" style="margin-bottom:12px" hidden></div>
-    <section class="grid row2">
-      <div class="card">
-        <h2>Free GPUs by type <span class="muted" style="font-weight:400">· free now on usable nodes (darker = usable by the swarm)</span></h2>
-        <div id="g-types"></div>
-      </div>
-      <div class="card">
-        <h2>Your Slurm limits</h2>
-        <div id="g-limits"></div>
-        <h2 style="margin-top:14px">If you press "Harvest now"</h2>
-        <div id="g-plan"></div>
-      </div>
-    </section>
-    <section class="card scroll">
-      <h2>GPU nodes <span class="muted" style="font-weight:400">· bar: <i class="dot" style="background:var(--text-secondary)"></i> used by others · <i class="dot" style="background:var(--s1)"></i> this run · <i class="dot" style="background:var(--good)"></i> free</span>
-        <span class="muted" style="font-weight:400;float:right" id="g-age"></span></h2>
-      <table id="g-nodes"></table>
-    </section>
-  </main>
-
-  <!-- ===================== page 3: control ===================== -->
-  <main class="page" id="page-control" hidden>
-    <div class="note" id="c-keynote" style="margin-bottom:12px" hidden></div>
-    <section class="card" style="margin-bottom:12px">
-      <div class="big-toggle">
-        <div>
-          <div class="muted" style="font-size:12px">Fetching other nodes</div>
-          <div class="state" id="c-state">–</div>
-          <div class="muted" id="c-sub" style="font-size:12px"></div>
+    <!-- ===================== Overview: only the work in progress ===================== -->
+    <main class="page" id="page-overview">
+      <section class="ov-head">
+        <div class="eyebrow" id="ov-run">&nbsp;</div>
+        <h1 id="ov-headline">Waiting for the coordinator…</h1>
+        <p class="lead" id="ov-sub">&nbsp;</p>
+        <div class="progress"><i id="ov-prog" style="width:0%"></i></div>
+      </section>
+      <section class="hero-row">
+        <div class="hero">
+          <div class="label">Train loss · last step</div>
+          <div class="hero-num" id="ov-loss">–</div>
+          <div class="sub" id="ov-loss-sub">&nbsp;</div>
         </div>
-        <button class="primary big" id="c-start">▶ Start fetching nodes</button>
-        <button class="big" id="c-stop">■ Stop fetching nodes</button>
-        <button class="big" id="c-now">⟳ Harvest now</button>
-        <span style="margin-left:auto" class="muted" id="c-exec"></span>
-      </div>
-    </section>
-    <section class="grid row2">
-      <div class="card">
-        <h2>Harvest settings</h2>
-        <div class="form" id="c-form">
-          <label>Check for free GPUs every (s)<input type="number" id="f-interval" min="30" step="30"></label>
-          <label>Max GPUs for this run (0 = all)<input type="number" id="f-max_gpus" min="0"></label>
-          <label>Max GPUs per node (0 = all)<input type="number" id="f-max_per_node" min="0"></label>
-          <label>Your max running jobs (0 = auto)<input type="number" id="f-max_jobs" min="0"></label>
-          <label>Worker job time limit<input type="text" id="f-time" placeholder="2-00:00:00"></label>
-          <label>Only partitions (comma, empty = all)<input type="text" id="f-partitions"></label>
+        <div class="figs" id="ov-figs"></div>
+      </section>
+      <section class="block">
+        <div class="block-h">Training loss <span class="muted" style="font-weight:400">· per micro-batch and per step</span> <a href="#training">Details →</a></div>
+        <div class="legend" id="loss-legend"></div>
+        <svg id="loss" height="300"></svg>
+      </section>
+      <section class="block">
+        <div class="block-h">Running on <a href="#pipeline">Pipeline →</a></div>
+        <div id="ov-strip"></div>
+      </section>
+      <section class="block">
+        <div class="block-h">Latest <a href="#activity">All activity →</a></div>
+        <div class="latest" id="ov-latest"></div>
+      </section>
+    </main>
+
+    <!-- ===================== Training ===================== -->
+    <main class="page" id="page-training" hidden>
+      <div class="page-head"><h1>Training</h1><p class="lead" id="meta">&nbsp;</p></div>
+      <section class="grid kpis" id="t-figs"></section>
+      <section class="card">
+        <h2>Training loss <span class="muted">· faint: each micro-batch as it finishes · points: each step's whole batch (all its micro-batches, weighted by loss tokens)</span></h2>
+        <div class="legend" id="loss-t-legend"></div>
+        <svg id="loss-t" height="340"></svg>
+      </section>
+      <section class="card">
+        <h2>Throughput <span class="muted">· tokens/s, 30 s window</span></h2>
+        <svg id="tput" height="150"></svg>
+      </section>
+    </main>
+
+    <!-- ===================== Pipeline ===================== -->
+    <main class="page wide" id="page-pipeline" hidden>
+      <div class="page-head"><h1>Pipeline</h1><p class="lead" id="p-sub">How the model is split right now: each stage holds a slice of the layers, its GPUs are replicas of that slice, micro-batches flow left to right and back.</p></div>
+      <section class="figs p-figs" id="p-figs"></section>
+      <section class="block">
+        <div class="block-h">Stages <span class="legend" id="gpu-legend" style="margin:0 0 0 auto"></span></div>
+        <div class="flow" id="p-flow"></div>
+      </section>
+      <section class="block">
+        <div class="block-h">Layer map <span class="muted" style="font-weight:400">· which stage holds each layer, and how many copies exist</span></div>
+        <div class="scroll"><svg id="pipe" height="96"></svg></div>
+      </section>
+      <section class="block" id="p-gone-wrap" hidden>
+        <div class="block-h">Other GPUs <span class="muted" style="font-weight:400">· spare copies, and workers that left this generation</span></div>
+        <div class="chips" id="p-gone"></div>
+      </section>
+    </main>
+
+    <!-- ===================== Workers ===================== -->
+    <main class="page wide" id="page-workers" hidden>
+      <div class="page-head"><h1>Workers</h1><p class="lead">Every GPU that has joined this run, current and past.</p></div>
+      <section class="card" style="max-width:640px"><h2>GPUs in the swarm</h2><div id="gpu-mix"></div></section>
+      <section class="card scroll"><table id="wtable"></table></section>
+    </main>
+
+    <!-- ===================== Activity ===================== -->
+    <main class="page" id="page-activity" hidden>
+      <div class="page-head"><h1>Activity</h1><p class="lead">Joins, departures, failures, checkpoints, evaluations and pipeline switches.</p></div>
+      <section class="card"><div class="events" id="events" style="max-height:none"></div></section>
+    </main>
+
+    <!-- ===================== Free GPUs ===================== -->
+    <main class="page wide" id="page-gpus" hidden>
+      <div class="page-head"><h1>Free GPUs</h1><p class="lead">The cluster right now, your Slurm limits, and what the next harvest would take.</p></div>
+      <section class="grid kpis" id="g-kpis"></section>
+      <div class="note" id="g-note" hidden></div>
+      <section class="grid row2">
+        <div class="card">
+          <h2>Free GPUs by type <span class="muted">· darker = usable by the swarm</span></h2>
+          <div id="g-types"></div>
         </div>
-        <div style="margin:14px 0 6px" class="muted">Never take these GPU types</div>
-        <div class="chips" id="f-exclude"></div>
-        <div style="margin-top:14px" class="controls"><button class="primary" id="c-save">Save settings</button><span class="muted" id="c-saved"></span></div>
-      </div>
-      <div class="card">
-        <h2>Micro-batches in flight</h2>
-        <div class="controls" id="c-inflight"></div>
-        <h2 style="margin-top:16px">Job budget</h2>
-        <div id="c-budget"></div>
-      </div>
-    </section>
-    <section class="card" style="margin-bottom:12px">
-      <h2>Pipeline rotation <span class="muted" style="font-weight:400">· every N training steps, move the training to a NEW pipeline on the GPUs free at that moment, then release the old ones</span></h2>
-      <div class="big-toggle" style="margin-bottom:10px">
-        <div><div class="muted" style="font-size:12px">Now</div><div class="state" id="r-state">–</div><div class="muted" id="r-sub" style="font-size:12px"></div></div>
-        <div class="form" style="flex:1;max-width:620px">
+        <div class="card">
+          <h2>Your Slurm limits</h2>
+          <div id="g-limits"></div>
+          <h2 style="margin-top:20px">If you press "Harvest now"</h2>
+          <div id="g-plan"></div>
+        </div>
+      </section>
+      <section class="card scroll" style="margin-top:16px">
+        <h2>GPU nodes <span class="muted">· <i class="dot" style="background:var(--text-secondary)"></i> used by others · <i class="dot" style="background:var(--s1)"></i> this run · <i class="dot" style="background:var(--good)"></i> free</span>
+          <span class="muted" style="float:right" id="g-age"></span></h2>
+        <table id="g-nodes"></table>
+      </section>
+    </main>
+
+    <!-- ===================== Control ===================== -->
+    <main class="page" id="page-control" hidden>
+      <div class="page-head"><h1>Control</h1><p class="lead">Fetch more nodes, set limits, release jobs.</p></div>
+      <div class="note" id="c-keynote" hidden></div>
+      <section class="card">
+        <div class="big-toggle">
+          <div style="margin-right:auto">
+            <div class="muted" style="font-size:13px">Fetching other nodes</div>
+            <div class="state" id="c-state">–</div>
+            <div class="muted" id="c-sub" style="font-size:13px"></div>
+          </div>
+          <button class="primary big" id="c-start">Start fetching</button>
+          <button class="big" id="c-stop">Stop fetching</button>
+          <button class="big" id="c-now">Harvest now</button>
+        </div>
+        <div class="muted" id="c-exec" style="font-size:12px;margin-top:14px"></div>
+      </section>
+      <section class="grid row2">
+        <div class="card">
+          <h2>Harvest settings</h2>
+          <div class="form" id="c-form">
+            <label>Check for free GPUs every (s)<input type="number" id="f-interval" min="30" step="30"></label>
+            <label>Max GPUs for this run (0 = all)<input type="number" id="f-max_gpus" min="0"></label>
+            <label>Max GPUs per node (0 = all)<input type="number" id="f-max_per_node" min="0"></label>
+            <label>Your max running jobs (0 = auto)<input type="number" id="f-max_jobs" min="0"></label>
+            <label>Worker job time limit<input type="text" id="f-time" placeholder="2-00:00:00"></label>
+            <label>Only partitions (comma, empty = all)<input type="text" id="f-partitions"></label>
+          </div>
+          <div style="margin:18px 0 8px" class="muted">Never take these GPU types</div>
+          <div class="chips" id="f-exclude"></div>
+          <div style="margin-top:18px" class="controls"><button class="primary" id="c-save">Save settings</button><span class="muted" id="c-saved"></span></div>
+        </div>
+        <div class="card">
+          <h2>Micro-batches in flight</h2>
+          <div class="controls" id="c-inflight"></div>
+          <h2 style="margin-top:22px">Job budget</h2>
+          <div id="c-budget"></div>
+        </div>
+      </section>
+      <section class="card scroll" style="margin-top:16px">
+        <h2>Slurm jobs of this run <span style="float:right"><button class="danger" id="c-cancelpend">Cancel pending worker jobs</button></span></h2>
+        <table id="c-jobs"></table>
+      </section>
+      <section class="card">
+        <h2>Control log</h2>
+        <div class="events" id="c-log"></div>
+      </section>
+    </main>
+
+    <!-- ===================== Rotation ===================== -->
+    <main class="page" id="page-rotation" hidden>
+      <div class="page-head"><h1>Rotation</h1><p class="lead">Every N training steps, move the training to a new pipeline on the GPUs free at that moment, then release the old ones.</p></div>
+      <section class="card">
+        <div class="muted" style="font-size:13px">Now</div>
+        <div class="big-toggle"><div class="state" id="r-state">–</div></div>
+        <div class="muted" id="r-sub" style="font-size:13px;margin-top:4px"></div>
+        <div class="form" style="margin-top:20px">
           <label>Every N steps (0 = off)<input type="number" id="r-every" min="0"></label>
           <label>Max units per GPU, one per generation ('auto' or e.g. 4,8,12)<input type="text" id="r-caps"></label>
         </div>
-        <button class="primary" id="r-save">Save</button>
-        <button class="big" id="r-now">⟳ Switch to a new pipeline now</button>
-      </div>
-      <div class="scroll"><table id="r-hist"></table></div>
-    </section>
-    <section class="grid row2">
-      <div class="card scroll">
-        <h2>Slurm jobs of this run <span style="float:right"><button class="danger" id="c-cancelpend">Cancel pending worker jobs</button></span></h2>
-        <table id="c-jobs"></table>
-      </div>
-      <div class="card">
-        <h2>Control log</h2>
-        <div class="events" id="c-log"></div>
-      </div>
-    </section>
-  </main>
+        <div class="controls" style="margin-top:18px"><button class="primary" id="r-save">Save</button><button id="r-now">Switch to a new pipeline now</button></div>
+      </section>
+      <section class="card scroll"><h2>History</h2><table id="r-hist"></table></section>
+    </main>
+  </div>
 </div>
 <div id="tip"></div>
+<div id="toast"></div>
 
 <script>
 "use strict";
@@ -256,8 +425,10 @@ $("#theme").onclick = () => {
   const cur = document.documentElement.dataset.theme ||
     (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
+  localStorage.setItem("swarm-theme", document.documentElement.dataset.theme);
   if (window.__last) render(window.__last);
 };
+if (localStorage.getItem("swarm-theme")) document.documentElement.dataset.theme = localStorage.getItem("swarm-theme");
 
 // ---------- formatting
 const fmt = {
@@ -318,25 +489,35 @@ function showTip(html, ev) {
 }
 function hideTip() { tip.style.display = "none"; }
 
-// ---------- loss chart: raw (faint) + EMA line + eval points, one y-axis (same unit)
-function ema(arr, a = 0.05) { let m = null; return arr.map((v) => (m = m == null ? v : m + a * (v - m))); }
-function lossChart(s) {
-  const svg = $("#loss"); clear(svg);
-  const W = svg.clientWidth || 700, H = 260, m = { l: 44, r: 70, t: 8, b: 26 };
-  const raw = s.loss || [], ev = s.eval || [];
-  $("#loss-legend").innerHTML =
-    `<span><i class="swatch-line" style="background:${css("--s1")};opacity:.35"></i>train (per micro-batch)</span>` +
-    `<span><i class="swatch-line" style="background:${css("--s1")}"></i>train (EMA)</span>` +
-    `<span><i class="dot" style="background:${css("--s2")}"></i>eval (held-out)</span>`;
-  if (raw.length < 2 && !ev.length) {
-    el("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, svg).textContent = "waiting for the first micro-batches…";
+// ---------- loss chart: loss of each training step (= one optimizer step over target_batch
+// sequences, token-weighted over its micro-batches) + eval points, x = training step
+function lossChart(s, svgSel = "#loss", legSel = "#loss-legend") {
+  const svg = $(svgSel); clear(svg);
+  const W = svg.clientWidth || 700, H = +svg.getAttribute("height") || 260, m = { l: 44, r: 84, t: 8, b: 26 };
+  const INK = css("--text-primary"), EV = css("--s1");
+  const tb = s.run.hparams.target_batch;
+  const st = s.steps || [];                                   // [t, step, rows, loss, tokens, mbs]
+  const ev = (s.eval || []).map((p) => [p[0], p[1] / tb, p[2]]);   // eval at its step
+  // every micro-batch, placed where it lands inside its step: rows done / batch = fractional step
+  const mb = (s.loss || []).filter((p) => p[2] != null && isFinite(p[2])).map((p) => [p[0], p[1] / tb, p[2]]);
+  const MB = css("--text-secondary");
+  $(legSel).innerHTML =
+    `<span><i class="swatch-line" style="background:${MB};opacity:.55;height:1px"></i>train · per micro-batch (${s.run.mb_seqs} sequences)</span>` +
+    `<span><i class="swatch-line" style="background:${INK}"></i><i class="dot" style="background:${INK};margin-left:-11px;width:6px;height:6px"></i>train · per step (${tb} sequences)</span>` +
+    `<span><i class="dot" style="background:${EV}"></i>eval · held-out</span>`;
+  if (!st.length && !ev.length && !mb.length) {
+    el("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, svg).textContent =
+      `waiting for the first training step (${tb} sequences)…`;
     return;
   }
-  const xs = raw.map((p) => p[1]).concat(ev.map((p) => p[1]));
-  const ys = raw.map((p) => p[2]).concat(ev.map((p) => p[2]));
+  const xs = st.map((p) => p[1]).concat(ev.map((p) => p[1]), mb.map((p) => p[1]));
+  // y range: steps and eval fully, micro-batches without their noisiest 1 % at each end
+  const ys = st.map((p) => p[3]).concat(ev.map((p) => p[2]));
+  const ms = mb.map((p) => p[2]).sort((a, b) => a - b);
+  if (ms.length) ys.push(ms[Math.floor((ms.length - 1) * 0.01)], ms[Math.floor((ms.length - 1) * 0.99)]);
   const sorted = [...ys].sort((a, b) => a - b);
-  const x0 = 0, x1 = Math.max(1, Math.max(...xs), s.progress.rows_total * 0 + Math.max(...xs));
-  let y0 = sorted[Math.floor(sorted.length * 0.01)] ?? 0, y1 = sorted[Math.floor(sorted.length * 0.99)] ?? 1;
+  const x0 = 0, x1 = Math.max(1, ...xs);
+  let y0 = sorted[0], y1 = sorted[sorted.length - 1];
   const pad = (y1 - y0) * 0.1 || 0.1; y0 = Math.max(0, y0 - pad); y1 = y1 + pad;
   const X = (v) => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r);
   const Y = (v) => m.t + (1 - (Math.min(Math.max(v, y0), y1) - y0) / (y1 - y0)) * (H - m.t - m.b);
@@ -347,34 +528,57 @@ function lossChart(s) {
   for (const t of niceTicks(x0, x1, 6)) {
     el("text", { x: X(t), y: H - 6, "text-anchor": "middle" }, svg).textContent = fmt.si(t);
   }
-  el("text", { x: W - m.r, y: H - 6, "text-anchor": "start", dx: 6 }, svg).textContent = "seqs";
+  el("text", { x: W - 4, y: H - 6, "text-anchor": "end", class: "muted" }, svg).textContent = "training step";
   const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
-  if (raw.length) {
-    el("path", { d: path(raw.map((p) => [p[1], p[2]])), fill: "none", stroke: css("--s1"), "stroke-width": 1, opacity: 0.3 }, svg);
-    const e = ema(raw.map((p) => p[2]));
-    const ep = raw.map((p, i) => [p[1], e[i]]);
-    el("path", { d: path(ep), fill: "none", stroke: css("--s1"), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
-    const last = ep[ep.length - 1];
-    el("text", { x: X(last[0]) + 6, y: Y(last[1]) + 4, style: `fill:${css("--text-primary")}` }, svg).textContent = `EMA ${last[1].toFixed(3)}`;
+  // pipeline switches (rotation) as faint vertical marks
+  for (const h of (s.rotation && s.rotation.hist) || []) {
+    if (h.step > x1) continue;
+    el("line", { x1: X(h.step), x2: X(h.step), y1: m.t, y2: H - m.b, stroke: css("--text-secondary"), "stroke-dasharray": "2 3", opacity: 0.45 }, svg);
+  }
+  if (mb.length) {
+    el("path", { d: path(mb.map((p) => [p[1], p[2]])), fill: "none", stroke: MB, "stroke-width": 1, opacity: 0.45, "stroke-linejoin": "round" }, svg);
+    const lm = mb[mb.length - 1];                                    // the micro-batch that just finished
+    el("circle", { cx: X(lm[1]), cy: Y(lm[2]), r: 3, fill: css("--surface-1"), stroke: MB, "stroke-width": 1.5 }, svg);
+  }
+  if (st.length) {
+    el("path", { d: path(st.map((p) => [p[1], p[3]])), fill: "none", stroke: INK, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    const r = st.length <= 150 ? 3 : st.length <= 600 ? 2 : 1.4;     // one point per step, always
+    for (const p of st) el("circle", { cx: X(p[1]), cy: Y(p[3]), r, fill: INK, stroke: css("--surface-1"), "stroke-width": st.length <= 150 ? 1.5 : 0 }, svg);
+    const last = st[st.length - 1];
+    el("text", { x: X(last[1]) + 6, y: Y(last[3]) + 4, style: `fill:${css("--text-primary")}` }, svg).textContent = `step ${last[1]}: ${last[3].toFixed(3)}`;
+    svg.__trainEnd = [X(last[1]), Y(last[3])];
   }
   if (ev.length) {
-    el("path", { d: path(ev.map((p) => [p[1], p[2]])), fill: "none", stroke: css("--s2"), "stroke-width": 2 }, svg);
-    for (const p of ev) el("circle", { cx: X(p[1]), cy: Y(p[2]), r: 4, fill: css("--s2"), stroke: css("--surface-1"), "stroke-width": 2 }, svg);
+    el("path", { d: path(ev.map((p) => [p[1], p[2]])), fill: "none", stroke: EV, "stroke-width": 1.5, "stroke-dasharray": "4 3" }, svg);
+    for (const p of ev) el("circle", { cx: X(p[1]), cy: Y(p[2]), r: 4.5, fill: EV, stroke: css("--surface-1"), "stroke-width": 2 }, svg);
     const l = ev[ev.length - 1];
-    el("text", { x: X(l[1]) + 6, y: Y(l[2]) + 16, style: `fill:${css("--text-primary")}` }, svg).textContent = `eval ${l[2].toFixed(3)}`;
+    let lx = X(l[1]) + 6, ly = Y(l[2]) + 16, anchor = "start";
+    const te = svg.__trainEnd;
+    if (te && Math.abs(te[0] - X(l[1])) < 110 && Math.abs(te[1] - Y(l[2])) < 26) {   // would hit the train label
+      lx = X(l[1]) - 8; anchor = "end"; ly = Y(l[2]) + (Y(l[2]) >= te[1] ? 16 : -10);
+    }
+    el("text", { x: lx, y: ly, "text-anchor": anchor, "paint-order": "stroke", stroke: css("--surface-1"), "stroke-width": 4, "stroke-linejoin": "round",
+      style: `fill:${css("--text-primary")}` }, svg).textContent = `eval ${l[2].toFixed(3)}`;
   }
   // crosshair + tooltip
   const cross = el("line", { y1: m.t, y2: H - m.b, stroke: css("--text-secondary"), "stroke-width": 1, opacity: 0 }, svg);
   const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
-  const e = raw.length ? ema(raw.map((p) => p[2])) : [];
   hit.addEventListener("mousemove", (evt) => {
     const r = svg.getBoundingClientRect(); const xv = x0 + (evt.clientX - r.left - m.l) / (W - m.l - m.r) * (x1 - x0);
-    let i = 0, best = Infinity; raw.forEach((p, k) => { const d = Math.abs(p[1] - xv); if (d < best) { best = d; i = k; } });
+    let i = -1, best = Infinity; st.forEach((p, k) => { const d = Math.abs(p[1] - xv); if (d < best) { best = d; i = k; } });
     let j = -1, bj = Infinity; ev.forEach((p, k) => { const d = Math.abs(p[1] - xv); if (d < bj) { bj = d; j = k; } });
-    cross.setAttribute("x1", X(raw[i]?.[1] ?? xv)); cross.setAttribute("x2", X(raw[i]?.[1] ?? xv)); cross.setAttribute("opacity", 0.5);
+    const xs_ = i >= 0 ? st[i][1] : xv;
+    cross.setAttribute("x1", X(xs_)); cross.setAttribute("x2", X(xs_)); cross.setAttribute("opacity", 0.5);
     let h = "";
-    if (raw[i]) h += `<b>${fmt.n(raw[i][1])} sequences</b> · ${fmt.time(raw[i][0])}<br>train ${raw[i][2].toFixed(4)} · EMA ${e[i].toFixed(4)}`;
-    if (j >= 0) h += `<br>eval ${ev[j][2].toFixed(4)} <span class="muted">(at ${fmt.n(ev[j][1])})</span>`;
+    if (i >= 0) { const p = st[i];
+      const inStep = mb.filter((q) => q[1] > p[1] - 1 && q[1] <= p[1]).map((q) => q[2]);
+      h += `<b>step ${p[1]}</b> · ${fmt.time(p[0])}<br>train loss ${p[3].toFixed(4)} <span class="muted">(whole batch)</span><br>` +
+           (inStep.length ? `micro-batches ${Math.min(...inStep).toFixed(3)} – ${Math.max(...inStep).toFixed(3)}<br>` : "") +
+           `<span class="muted">${fmt.n(p[2])} sequences so far · ${fmt.n(p[4])} loss tokens in ${p[5]} micro-batches</span>`; }
+    const lm = mb[mb.length - 1];
+    if (lm && (!st.length || lm[1] > st[st.length - 1][1]) && xv > (st.length ? st[st.length - 1][1] : 0))
+      h += `${h ? "<br>" : ""}<b>step ${Math.floor(lm[1]) + 1} in progress</b> · ${(100 * (lm[1] % 1)).toFixed(0)}% of its batch<br>last micro-batch ${lm[2].toFixed(4)}`;
+    if (j >= 0 && bj < Math.max(1, (x1 - x0) / 40)) h += `<br>eval ${ev[j][2].toFixed(4)} <span class="muted">(step ${Math.round(ev[j][1])})</span>`;
     showTip(h, evt);
   });
   hit.addEventListener("mouseleave", () => { cross.setAttribute("opacity", 0); hideTip(); });
@@ -385,7 +589,7 @@ function tputChart(s) {
   const svg = $("#tput"); clear(svg);
   const hist = (s.tput || []).slice();
   const now = s.run.now;
-  const W = svg.clientWidth || 300, H = 120, m = { l: 44, r: 8, t: 8, b: 18 };
+  const W = svg.clientWidth || 300, H = +svg.getAttribute("height") || 120, m = { l: 44, r: 8, t: 8, b: 18 };
   if (hist.length < 2) { el("text", { x: m.l, y: H / 2 }, svg).textContent = "no throughput yet"; return; }
   if (now - hist[hist.length - 1][0] > 15) hist.push([now, s.kpi.tok_s || 0]);
   const ymax = Math.max(1, ...hist.map((p) => p[1])) * 1.15;
@@ -397,8 +601,8 @@ function tputChart(s) {
   }
   el("text", { x: m.l, y: H - 4 }, svg).textContent = `${fmt.time(t0)} → ${fmt.time(t1)}`;
   const d = hist.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
-  el("path", { d: d + `L${X(t1)},${Y(0)}L${X(t0)},${Y(0)}Z`, fill: css("--s1"), opacity: 0.12 }, svg);
-  el("path", { d, fill: "none", stroke: css("--s1"), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  el("path", { d: d + `L${X(t1)},${Y(0)}L${X(t0)},${Y(0)}Z`, fill: css("--text-primary"), opacity: 0.06 }, svg);
+  el("path", { d, fill: "none", stroke: css("--text-primary"), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
   const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
   const cross = el("line", { y1: m.t, y2: H - m.b, stroke: css("--text-secondary"), opacity: 0 }, svg);
   hit.addEventListener("mousemove", (evt) => {
@@ -418,86 +622,127 @@ function inkOn(hex) {
 }
 
 // ---------- pipeline map
+// Stages = distinct unit spans of the live workers (replicas share a span), ordered along the model.
+function pipeStages(s) {
+  const live = s.workers.filter((w) => w.status === "ready" || w.status === "loading");
+  // chain the stages like the router does: from unit i, the stage ends at the furthest end among
+  // workers covering i; every worker holding the whole stage can serve it (a worker may compute
+  // only part of its span, so overlapping spans are replicas of a stage, not extra stages)
+  const U = s.run.n_units, st = [];
+  let i = 0;
+  while (i < U) {
+    const cov = live.filter((w) => w.start <= i && i < w.end);
+    if (!cov.length) { let j = i; while (j < U && !live.some((w) => w.start <= j && j < w.end)) j++; st.push({ a: i, b: j, ws: [], gap: true }); i = j; continue; }
+    const b = Math.max(...cov.map((w) => w.end));
+    const ws = live.filter((w) => w.start <= i && w.end >= b);
+    st.push({ a: i, b, ws: ws.length ? ws : cov }); i = b;
+  }
+  const here = {};
+  for (const mb of s.inflight || []) { const seg = mb.route[mb.seg]; if (seg) here[seg[0]] = (here[seg[0]] || 0) + 1; }
+  const busyOf = (w) => Math.max(0, Math.min(1, (w.util != null ? w.util / 100 : w.busy) || 0));
+  for (const g of st) {
+    // a stage is as loaded as its busiest GPU (the router may leave a replica idle)
+    const top = g.ws.filter((w) => w.status === "ready").sort((x, y) => busyOf(y) - busyOf(x))[0];
+    g.load = top ? busyOf(top) : null;
+    g.ms = top && (top.fwd_ms || top.bwd_ms) ? (top.fwd_ms || 0) + (top.bwd_ms || 0) : null;
+    g.mbs = g.ws.reduce((n, w) => n + (here[w.wid] || 0), 0);
+  }
+  const used = new Set(st.flatMap((g) => g.ws.map((w) => w.wid)));
+  const spare = live.filter((w) => !used.has(w.wid));
+  const known = st.filter((g) => g.load != null);
+  const slow = known.length > 1 && Math.max(...known.map((g) => g.load)) > 0.05
+    ? known.reduce((x, y) => (y.load + 1e-3 * y.mbs > x.load + 1e-3 * x.mbs ? y : x)) : null;
+  return { live, st, slow, spare };
+}
 function pipeChart(s) {
+  const { live, st, slow, spare } = pipeStages(s), U = s.run.n_units, units = s.units;
+  const uname = (u) => (units[u] || {}).name || u;
+  const onW = {};
+  for (const mb of s.inflight) { const seg = mb.route[mb.seg]; if (seg) (onW[seg[0]] ||= []).push(mb); }
+  // ---- figures
+  const fig = (label, value, sub) => `<div class="fig"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  const reps = st.length ? Math.max(...st.map((g) => g.ws.length)) : 0;
+  const nst = st.filter((g) => !g.gap).length;
+  const uncovered = units.filter((u) => !u.holders.length).length;
+  $("#p-figs").innerHTML =
+    fig("Stages", nst || "–", s.rotation ? `generation ${s.rotation.gen}` : "&nbsp;") +
+    fig("GPUs", live.length, reps > 1 ? `up to ${reps} replicas per stage` : "one per stage") +
+    fig("In flight", `${s.kpi.inflight} <small>/ ${s.kpi.inflight_limit}</small>`, "micro-batches") +
+    fig("Bottleneck", slow ? `Stage ${st.filter((x) => !x.gap).indexOf(slow) + 1}` : "–", slow ? `${(100 * slow.load).toFixed(0)}% busy · ${slow.mbs} micro-batch${slow.mbs === 1 ? "" : "es"} there` : "no stage is busy yet") +
+    fig("Coverage", uncovered ? `<span class="warn" style="color:var(--critical)">✕ ${uncovered}</span>` : "✓ all", uncovered ? `of ${U} units uncovered` : `${U} units held`);
+  // ---- stage flow
+  const flow = [];
+  st.forEach((g, i) => {
+    if (i) {
+      const hand = (s.inflight || []).filter((mb) => { const seg = mb.route[mb.seg]; return seg && seg[1] === g.a; }).length;
+      flow.push(`<div class="link-arrow"><span class="ar">→</span>${hand ? `<span>${hand}</span>` : ""}</div>`);
+    }
+    const rows = g.ws.map((w) => {
+      const c = slot(gpuClass(w.gpu)), mbs = onW[w.wid] || [];
+      const busy = Math.max(0, Math.min(1, (w.util != null ? w.util / 100 : w.busy) || 0));
+      const mem = w.mem ? Math.min(1, (w.mem_peak || 0) / w.mem) : 0;
+      const banned = w.banned > 0;
+      return `<div class="wk${w.status === "loading" ? " loading" : ""}" data-wid="${esc(w.wid)}">
+        <div class="wk-1"><i class="dot" style="background:${c}"></i><span class="g">${esc(shortGpu(w.gpu))}</span>
+          <span class="id" title="${esc(w.wid)} · ${esc(w.host || "")} · units ${w.start}–${w.end - 1}">${esc(w.wid)} · ${esc(w.host || "")}${w.start < g.a || w.end > g.b ? ` · also holds ${esc(uname(w.start))}–${esc(uname(w.end - 1))}` : ""}</span>
+          <span class="t">${w.status === "loading" ? "loading…" : banned ? `<span class="warn">✕ banned ${w.banned.toFixed(0)}s</span>` : `${fmt.ms(w.fwd_ms)} · ${fmt.ms(w.bwd_ms)}`}</span></div>
+        <div class="wk-2"><span>busy</span><span class="bar"><i style="width:${(100 * busy).toFixed(0)}%"></i></span><span class="num">${(100 * busy).toFixed(0)}%</span></div>
+        ${w.mem && w.mem_peak ? `<div class="wk-2"><span>mem</span><span class="bar"><i style="width:${(100 * mem).toFixed(0)}%;background:var(--text-secondary)"></i></span><span class="num">${(100 * mem).toFixed(0)}%</span></div>` : ""}
+        <div class="wk-mb">${mbs.slice(0, 16).map((mb) => `<i class="mb${mb.phase === "fwd" ? " f" : ""}" data-mb="${mb.mb}"></i>`).join("")}${mbs.length > 16 ? `<span class="muted" style="font-size:11px">+${mbs.length - 16}</span>` : ""}</div>
+      </div>`;
+    }).join("");
+    if (g.gap) {
+      flow.push(`<div class="stage" style="--u:${g.b - g.a};border:1px dashed var(--critical)"><div class="stage-h"><b style="color:var(--critical)">✕ Uncovered</b></div>
+        <div class="stage-r">${esc(uname(g.a))} – ${esc(uname(g.b - 1))} · no GPU holds these layers; training waits for a worker</div></div>`);
+      return;
+    }
+    flow.push(`<div class="stage${g === slow ? " slow" : ""}" style="--u:${g.b - g.a}">
+      <div class="stage-h"><b>Stage ${st.filter((x) => !x.gap).indexOf(g) + 1}</b>${g === slow ? `<span class="tag">bottleneck</span>` : ""}</div>
+      <div class="stage-r">${esc(uname(g.a))} – ${esc(uname(g.b - 1))} · ${g.b - g.a} unit${g.b - g.a === 1 ? "" : "s"}</div>
+      <div class="stage-ms">${g.load == null ? "–" : (100 * g.load).toFixed(0) + "%"} <small>busy · ${g.mbs} micro-batch${g.mbs === 1 ? "" : "es"}${g.ws.length > 1 ? ` · ${g.ws.length} replicas` : ""}</small></div>
+      ${rows}</div>`);
+  });
+  $("#p-flow").innerHTML = flow.join("") || `<span class="muted">No worker yet. Submit worker jobs (Control → Harvest now, or scout.py) and they appear here.</span>`;
+  const byWid = Object.fromEntries(s.workers.map((w) => [w.wid, w]));
+  const byMb = Object.fromEntries(s.inflight.map((mb) => [mb.mb, mb]));
+  $("#p-flow").querySelectorAll(".wk").forEach((d) => {
+    d.onmousemove = (e) => {
+      const mbEl = e.target.closest(".mb"), mb = mbEl && byMb[mbEl.dataset.mb];
+      showTip(mb ? `<b>micro-batch ${mb.mb}</b> · ${mb.phase === "fwd" ? "forward ●" : "backward ○"} · ${fmt.dur(mb.age)}<br>route: ` +
+        mb.route.map(([w, a, b], i) => `${i === mb.seg ? "<b>" : ""}${w}[${a},${b})${i === mb.seg ? "</b>" : ""}`).join(" → ")
+        : workerTip(byWid[d.dataset.wid], s), e);
+    };
+    d.onmouseleave = hideTip;
+  });
+  // ---- layer map: stage brackets on top, one cell per unit (darker = more copies)
   const svg = $("#pipe"); clear(svg);
-  const U = s.run.n_units, units = s.units;
-  // retired = the previous pipeline generation: listed in the workers table, not drawn here
-  const goneSt = new Set(["dead", "left"]);
-  const workers = s.workers.filter((w) => !goneSt.has(w.status) && w.status !== "retired");
-  const gone = s.workers.filter((w) => goneSt.has(w.status) && (w.gen ?? 0) === (s.rotation ? s.rotation.gen : 0));
-  const rows = workers.concat(gone);
-  const m = { l: 120, r: 12, t: 46, b: 8 }, rowH = 24;
-  const W = Math.max(svg.parentElement.clientWidth, 38 * 22 + m.l + m.r);
-  const H = m.t + rows.length * rowH + m.b + 4;
-  svg.setAttribute("height", H); svg.style.minWidth = W + "px";
-  const cw = (W - m.l - m.r) / U;
-  const X = (u) => m.l + u * cw;
-  // coverage strip (sequential: holders per unit)
-  el("text", { x: m.l - 8, y: 24, "text-anchor": "end" }, svg).textContent = "holders / unit";
+  const m = { l: 4, r: 4 }, W = Math.max(svg.parentElement.clientWidth, U * 14), cw = (W - m.l - m.r) / U, X = (u) => m.l + u * cw;
+  svg.style.minWidth = W + "px";
+  st.filter((g) => !g.gap).forEach((g, i) => {
+    el("rect", { x: X(g.a) + 1, y: 4, width: (g.b - g.a) * cw - 2, height: 3, rx: 1.5, fill: g === slow ? css("--text-primary") : css("--axis") }, svg);
+    if ((g.b - g.a) * cw > 24) el("text", { x: X(g.a) + 2, y: 22, style: `fill:${css("--text-primary")};font-weight:600` }, svg).textContent = `S${i + 1}`;
+  });
   const maxH = Math.max(1, ...units.map((u) => u.holders.length));
   units.forEach((u) => {
-    const k = u.holders.length;
-    const step = k === 0 ? null : Math.min(4, 1 + Math.floor((k - 1) / Math.max(1, maxH) * 4));
-    const r = el("rect", { x: X(u.u) + 1, y: 12, width: cw - 2, height: 18, rx: 3,
-      fill: k === 0 ? "none" : css(`--seq-${step}`), stroke: k === 0 ? css("--critical") : "none",
-      "stroke-dasharray": k === 0 ? "3 2" : "" }, svg);
-    if (cw > 16) el("text", { x: X(u.u) + cw / 2, y: 25, "text-anchor": "middle",
-      style: `fill:${k === 0 ? css("--critical") : inkOn(css(`--seq-${step}`))}; font-size:10px` }, svg).textContent = k === 0 ? "!" : k;
+    const k = u.holders.length, step = k ? Math.min(4, 1 + Math.floor(((k - 1) / maxH) * 4)) : 0;
+    el("rect", { x: X(u.u) + 1, y: 30, width: cw - 2, height: 30, rx: 4, fill: k ? css(`--seq-${step}`) : "none",
+      stroke: k ? "none" : css("--critical"), "stroke-dasharray": k ? "" : "3 2" }, svg);
+    if (cw > 14) el("text", { x: X(u.u) + cw / 2, y: 49, "text-anchor": "middle",
+      style: `fill:${k ? inkOn(css(`--seq-${step}`)) : css("--critical")};font-size:10px` }, svg).textContent = k ? k : "✕";
     const lbl = u.u === 0 ? "emb" : u.u === U - 1 ? "head" : (u.u - 1) % 4 === 0 ? `L${u.u - 1}` : "";
-    if (lbl) el("text", { x: X(u.u) + 1, y: 42, style: "font-size:10px" }, svg).textContent = lbl;
-    const hit = el("rect", { x: X(u.u), y: 8, width: cw, height: H - 8, fill: "transparent" }, svg);
+    if (lbl) el("text", { x: X(u.u) + 1, y: 76, style: "font-size:10px" }, svg).textContent = lbl;
+    const hit = el("rect", { x: X(u.u), y: 0, width: cw, height: 90, fill: "transparent" }, svg);
     hit.addEventListener("mousemove", (evt) => showTip(
       `<b>unit ${u.u} · ${u.name}</b> <span class="muted">(compute ×${u.w8})</span><br>` +
-      (k ? `held by ${u.holders.join(", ")}` : `<span style="color:var(--critical)">✕ uncovered</span> - training waits for a worker`) +
+      (k ? `${k} cop${k === 1 ? "y" : "ies"}: ${u.holders.join(", ")}` : `<span style="color:var(--critical)">✕ uncovered</span> - training waits for a worker`) +
       `<br>checkpoint: ${u.ckpt_steps == null ? "none yet (base weights)" : `step ${u.ckpt_steps}, ${fmt.dur(u.ckpt_age)} ago`}`, evt));
     hit.addEventListener("mouseleave", hideTip);
   });
-  // worker bars
-  const rowOf = {};
-  rows.forEach((w, i) => {
-    rowOf[w.wid] = i;
-    const y = m.t + i * rowH + 2;
-    const alive = !(w.status === "dead" || w.status === "left");
-    const color = slot(gpuClass(w.gpu));
-    el("text", { x: m.l - 8, y: y + 14, "text-anchor": "end", style: alive ? "" : "text-decoration:line-through" }, svg)
-      .textContent = `${w.wid} · ${w.host || ""}`;
-    const x = X(w.start) + 1, wd = (w.end - w.start) * cw - 2;
-    const bh = rowH - 6;
-    if (alive) {
-      el("rect", { x, y, width: wd, height: bh, rx: 4, fill: color, opacity: w.status === "loading" ? 0.12 : 0.22 }, svg);
-      el("rect", { x: x + 0.5, y: y + 0.5, width: wd - 1, height: bh - 1, rx: 4, fill: "none", stroke: color, "stroke-width": 1 }, svg);
-      const busy = Math.max(0, Math.min(1, (w.util != null ? w.util / 100 : w.busy) || 0));
-      el("rect", { x: x + 1, y: y + bh - 5, width: Math.max(0, (wd - 2) * busy), height: 4, rx: 2, fill: color }, svg);
-    } else {
-      el("rect", { x, y, width: wd, height: bh, rx: 4, fill: "none", stroke: css("--text-secondary"), "stroke-dasharray": "3 3" }, svg);
-    }
-    const label = `${w.gpu ? w.gpu.replace(/NVIDIA |-SXM\d?|Tesla |Quadro /g, "") : ""} · ${alive ? (w.status === "loading" ? "loading…" : fmt.ms(w.fwd_ms) + " fwd") : w.status}`;
-    const nDots = s.inflight.filter((mb) => mb.route[mb.seg] && mb.route[mb.seg][0] === w.wid).length;
-    if (wd > 90) {
-      const t = el("text", { x: x + 8 + Math.min(nDots, 6) * 11, y: y + 12, style: `fill:${css("--text-primary")};font-size:11px;font-weight:500` }, svg);
-      t.textContent = label;
-    }
-    const hit = el("rect", { x, y, width: wd, height: rowH - 6, fill: "transparent" }, svg);
-    hit.addEventListener("mousemove", (evt) => showTip(workerTip(w, s), evt));
-    hit.addEventListener("mouseleave", hideTip);
-  });
-  // in-flight micro-batches (2px surface ring keeps overlapping dots readable)
-  const perCell = {};
-  for (const mb of s.inflight) {
-    const seg = mb.route[mb.seg]; if (!seg) continue;
-    const [wid, a, b] = seg; if (!(wid in rowOf)) continue;
-    const key = wid; perCell[key] = (perCell[key] || 0) + 1;
-    const k = perCell[key];
-    const cx = X(a) + Math.min((b - a) * cw - 6, 8 + (k - 1) * 11), cy = m.t + rowOf[wid] * rowH + 2 + 8;
-    const fwd = mb.phase === "fwd";
-    const c = el("circle", { cx, cy, r: 4.5, fill: fwd ? css("--text-primary") : css("--surface-1"),
-      stroke: fwd ? css("--surface-1") : css("--text-primary"), "stroke-width": 2 }, svg);
-    c.addEventListener("mousemove", (evt) => showTip(
-      `<b>micro-batch ${mb.mb}</b> · ${fwd ? "forward ●" : "backward ○"} · ${fmt.dur(mb.age)}<br>route: ` +
-      mb.route.map(([w, a, b], i) => `${i === mb.seg ? "<b>" : ""}${w}[${a},${b})${i === mb.seg ? "</b>" : ""}`).join(" → "), evt));
-    c.addEventListener("mouseleave", hideTip);
-  }
-  if (!rows.length) el("text", { x: m.l, y: m.t + 16 }, svg).textContent = "no worker yet - submit worker jobs (scout.py) and they will appear here";
+  // ---- workers that dropped out of the current generation
+  const gen = s.rotation ? s.rotation.gen : 0;
+  const gone = s.workers.filter((w) => (w.status === "dead" || w.status === "left") && (w.gen ?? 0) === gen);
+  $("#p-gone-wrap").hidden = !gone.length && !spare.length;
+  $("#p-gone").innerHTML = spare.map((w) => `<span class="pill"><i class="dot" style="background:${slot(gpuClass(w.gpu))}"></i>${esc(w.wid)} · ${esc(shortGpu(w.gpu))} · holds ${esc(uname(w.start))}–${esc(uname(w.end - 1))} · not on the main chain</span>`).join("") + gone.map((w) => `<span class="pill">${statusHtml(w.status, "")}${esc(w.wid)} · ${esc(shortGpu(w.gpu))} · units ${w.start}–${w.end - 1}</span>`).join("");
 }
 function workerTip(w, s) {
   const st = w.status === "ready" ? (w.banned > 0 ? "banned" : "ready") : w.status;
@@ -510,28 +755,87 @@ function workerTip(w, s) {
     `net in ${fmt.bytes(w.rate_in)}/s · out ${fmt.bytes(w.rate_out)}/s · ${fmt.n(w.done_mb)} micro-batches · avg rounds ${w.avg_rounds ?? 0}`;
 }
 
-// ---------- KPI tiles
-function kpis(s) {
+// ---------- Overview: only what shows the work in progress
+function runState(s) {
+  const st = s.run.status;
+  if (st.startsWith("waiting (all") && (s.kpi.inflight > 0)) return "training";   // saturated, not idle
+  return st.startsWith("training") ? "training" : st.startsWith("waiting") ? "waiting" : st.startsWith("finished") ? "finished"
+    : st.startsWith("switching") ? "rotate" : "starting";
+}
+function overview(s) {
+  const p = s.progress, k = s.kpi, r = s.rotation, st = s.steps || [], tb = s.run.hparams.target_batch;
+  const total = Math.max(1, Math.ceil(p.rows_total / tb)), step = Math.floor(p.rows_done / tb);
+  const state = runState(s);
+  $("#ov-run").textContent = `${s.run.model} · ${s.run.name}`;
+  $("#ov-headline").textContent = state === "finished" ? `Finished · ${fmt.n(step)} steps`
+    : state === "waiting" ? `Waiting · step ${fmt.n(step)} of ${fmt.n(total)}`
+    : state === "rotate" ? `Switching pipeline · step ${fmt.n(step)} of ${fmt.n(total)}`
+    : `Training · step ${fmt.n(step)} of ${fmt.n(total)}`;
+  $("#ov-sub").innerHTML = `${(100 * p.frac).toFixed(1)}% · ${state === "finished" ? "done" : "ETA " + fmt.dur(p.eta_s)} · epoch ${p.epoch}` +
+    (state === "training" ? "" : ` · ${statusHtml(state, esc(s.run.status))}`);
+  $("#ov-prog").style.width = `${(100 * p.frac).toFixed(2)}%`;
+  // hero: last step loss, change vs the 10 steps before
+  const last = st[st.length - 1];
+  $("#ov-loss").textContent = last ? last[3].toFixed(3) : "–";
+  const mean = (a) => a.length ? a.reduce((x, q) => x + q[3], 0) / a.length : null;
+  const now10 = mean(st.slice(-10)), prev10 = mean(st.slice(-20, -10));
+  if (last && prev10 != null) {
+    const d = now10 - prev10;
+    $("#ov-loss-sub").innerHTML = `step ${last[1]} · <span class="${d < 0 ? "delta-good" : ""}">${d < 0 ? "↓" : "↑"} ${Math.abs(d).toFixed(3)}</span> mean of last 10 steps vs the 10 before`;
+  } else {
+    $("#ov-loss-sub").textContent = last ? `step ${last[1]} · batch of ${tb} sequences` : `first step after ${tb} sequences`;
+  }
+  const live = s.workers.filter((w) => w.status === "ready" || w.status === "loading");
+  const fig = (label, value, sub) => `<div class="fig"><div class="label">${label}</div><div class="value">${value}</div><div class="sub" title="${String(sub || "").replace(/<[^>]*>/g, "").replace(/"/g, "&quot;")}">${sub || "&nbsp;"}</div></div>`;
+  $("#ov-figs").innerHTML =
+    fig("Eval loss", k.eval == null ? "–" : k.eval.toFixed(3), (s.eval || []).length > 1 ? `from ${s.eval[0][2].toFixed(3)}` : "held-out split") +
+    fig("Throughput", `${fmt.si(k.tok_s)} <small>tok/s</small>`, `${fmt.si(p.tokens)} tokens trained`) +
+    fig("GPUs", `${live.length}`, r && r.stages ? `${r.stages} pipeline stage${r.stages === 1 ? "" : "s"}` : "&nbsp;") +
+    (r && r.every ? fig("Generation", `${r.gen}`, rotationLine(r)) : fig("Uptime", fmt.dur(s.run.now - s.run.t0), `coordinator ${esc(s.run.coord)}`));
+  // running on: the pipeline as one strip (fewest workers chaining unit 0 .. U)
+  const U = s.run.n_units, segs = [];
+  let i = 0;
+  while (i < U) {
+    const cov = live.filter((w) => w.start <= i && i < w.end);
+    if (!cov.length) { let j = i; while (j < U && !live.some((w) => w.start <= j && j < w.end)) j++; segs.push({ a: i, b: j, gap: true }); i = j; continue; }
+    const b = Math.max(...cov.map((w) => w.end));
+    const ws = live.filter((w) => w.start <= i && w.end >= b);
+    segs.push({ a: i, b, ws: ws.length ? ws : cov }); i = b;
+  }
+  const uname = (u) => (s.units[u] || {}).name || u;
+  $("#ov-strip").innerHTML = live.length ? `<div class="strip">` + segs.map((g) => {
+    const flex = `flex:${g.b - g.a}`;
+    if (g.gap) return `<div class="gap" style="${flex}"><b>✕ uncovered</b><span>${uname(g.a)}–${uname(g.b - 1)}</span></div>`;
+    const kinds = {}; for (const w of g.ws) { const n = shortGpu(w.gpu); kinds[n] = kinds[n] || { q: 0, c: slot(gpuClass(w.gpu)) }; kinds[n].q++; }
+    return `<div style="${flex}" title="${g.ws.map((w) => w.wid).join(", ")}">` +
+      `<b>${Object.entries(kinds).map(([n, k]) => `<i class="dot" style="background:${k.c};margin-right:5px"></i>${k.q > 1 ? k.q + "× " : ""}${esc(n)}`).join("  ")}</b>` +
+      `<span>${uname(g.a)} – ${uname(g.b - 1)}</span></div>`;
+  }).join("") + `</div><div class="strip-sub">${live.length} GPU${live.length === 1 ? "" : "s"} · ${segs.filter((g) => !g.gap).length} stage${segs.length === 1 ? "" : "s"}` +
+    `${r ? ` · generation ${r.gen}` : ""} · ${k.inflight} micro-batch${k.inflight === 1 ? "" : "es"} in flight</div>`
+    : `<span class="muted">No worker yet. Submit worker jobs (Control → Harvest now, or scout.py) and they appear here.</span>`;
+  // latest: three events
+  $("#ov-latest").innerHTML = (s.events || []).slice(-3).reverse().map((e) =>
+    `<div class="ev"><span class="k">${fmt.time(e.t)}</span><span>${esc(e.msg)}</span></div>`).join("") || `<span class="muted">nothing yet</span>`;
+}
+function trainingFigs(s) {
   const p = s.progress, k = s.kpi;
-  const tile = (label, value, sub, bar) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div>` +
-    `<div class="sub">${sub || "&nbsp;"}</div>${bar != null ? `<div class="bar"><i style="width:${(100 * bar).toFixed(1)}%"></i></div>` : ""}</div>`;
-  $("#kpis").innerHTML =
-    tile("Progress", `${(100 * p.frac).toFixed(1)}%`, `${fmt.n(p.rows_done)} / ${fmt.n(p.rows_total)} seqs · ETA ${fmt.dur(p.eta_s)}`, p.frac) +
-    tile("Train loss (EMA)", k.loss_ema == null ? "–" : k.loss_ema.toFixed(3), `epoch ${p.epoch} · ${fmt.si(p.loss_tokens)} loss tokens`) +
-    tile("Eval loss", k.eval == null ? "–" : k.eval.toFixed(3), s.eval.length > 1 ? `first ${s.eval[0][2].toFixed(3)}` : "held-out split") +
-    tile("Throughput", `${fmt.si(k.tok_s)}<span class="muted" style="font-size:13px"> tok/s</span>`, `${fmt.si(p.tokens)} tokens trained`) +
-    tile("Workers", `${k.workers}`, Object.entries(k.gpus).map(([g, n]) => `${n}× ${g.replace(/NVIDIA |-SXM\d?|Tesla |Quadro /g, "")}`).join(", ") || "none alive") +
-    `<div class="card kpi"><div class="label">In flight</div><div class="value">${k.inflight}<span class="muted" style="font-size:13px"> / ${k.inflight_limit}</span></div>` +
-    `<div class="sub controls"><button data-d="-1">−</button><button data-d="+1">+</button><button data-d="0">auto</button> · ${fmt.n(k.dropped)} dropped</div></div>` +
-    tile("On the wire", fmt.bytes(k.bytes_sent + k.bytes_recv), `trainer ↑ ${fmt.bytes(k.bytes_sent)} · ↓ ${fmt.bytes(k.bytes_recv)}`) +
-    pipeTile(s.rotation);
-  document.querySelectorAll("#kpis button").forEach((b) => b.onclick = () => {
-    const d = b.dataset.d; const cur = s.kpi.inflight_limit;
-    const n = d === "0" ? 0 : Math.max(1, cur + Number(d));
-    setInflight(n);
-  });
+  const tile = (label, value, sub) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  $("#t-figs").innerHTML =
+    stepTile(s) +
+    tile("Eval loss", k.eval == null ? "–" : k.eval.toFixed(3), (s.eval || []).length > 1 ? `first ${s.eval[0][2].toFixed(3)}` : "held-out split") +
+    tile("Sequences", fmt.n(p.rows_done), `of ${fmt.n(p.rows_total)} · epoch ${p.epoch}`) +
+    tile("Tokens", fmt.si(p.tokens), `${fmt.si(p.loss_tokens)} with loss`) +
+    tile("On the wire", fmt.bytes(k.bytes_sent + k.bytes_recv), `↑ ${fmt.bytes(k.bytes_sent)} · ↓ ${fmt.bytes(k.bytes_recv)}`) +
+    tile("Re-queued", fmt.n(k.dropped), "micro-batches after a failure");
 }
 
+function stepTile(s) {
+  const st = s.steps || [], last = st[st.length - 1];
+  const recent = st.slice(-10), mean = recent.length ? recent.reduce((a, p) => a + p[3], 0) / recent.length : null;
+  return `<div class="card kpi"><div class="label">Train loss · last step</div><div class="value">${last ? last[3].toFixed(3) : "–"}` +
+    `<span class="muted" style="font-size:14px">${last ? " · step " + last[1] : ""}</span></div>` +
+    `<div class="sub">${mean != null ? `mean of last ${recent.length} steps ${mean.toFixed(3)}` : `batch of ${s.run.hparams.target_batch} sequences`} · epoch ${s.progress.epoch}</div></div>`;
+}
 function rotationLine(r) {
   if (!r) return "";
   if (r.state === "provisioning") return `building generation ${r.target} on new GPUs (${fmt.dur(r.since)}) - training goes on`;
@@ -541,12 +845,6 @@ function rotationLine(r) {
   return `next check for new GPUs at step ${r.next_check}`;
 }
 function s_tb() { return (window.__last && window.__last.run.hparams.target_batch) || 1; }
-function pipeTile(r) {
-  if (!r) return "";
-  return `<div class="card kpi"><div class="label">Pipeline generation</div><div class="value">${r.gen}<span class="muted" style="font-size:13px"> · ${r.stages ?? "–"} stage${r.stages === 1 ? "" : "s"} · step ${r.step}</span></div>` +
-    `<div class="sub">${statusHtml(r.state === "idle" ? (r.every ? "ready" : "left") : r.state === "provisioning" ? "standby" : "rotate", rotationLine(r))}</div></div>`;
-}
-
 // ---------- GPU mix (bars by class; colour = identity, label carries it too)
 function gpuMix(s) {
   const counts = {};
@@ -561,7 +859,7 @@ function gpuMix(s) {
   $("#gpu-mix").innerHTML = rows || `<span class="muted">no worker alive</span>`;
   const present = [...new Set(s.workers.map((w) => gpuClass(w.gpu)))].sort((a, b) => a - b);
   $("#gpu-legend").innerHTML = present.map((c) => `<span><i class="dot" style="background:${slot(c)}"></i>${GPU_CLASSES[c][0]}</span>`).join("") +
-    `<span><i class="dot" style="background:var(--text-primary)"></i>forward</span><span><i class="dot" style="border:2px solid var(--text-primary);background:var(--surface-1)"></i>backward</span>`;
+    `<span><i class="mb f"></i>forward</span><span><i class="mb"></i>backward</span>`;
 }
 
 // ---------- workers table
@@ -594,16 +892,29 @@ function events(s) {
       { join: "loading", ready: "ready", dead: "dead", leave: "leaving", fail: "banned", done: "finished", eval: "ready", ckpt: "ready", epoch: "ready", start: "ready", control: "ready", resume: "ready", rotate: "rotate" }[e.kind] || "ready", e.kind)}</span><span>${e.msg.replace(/</g, "&lt;")}</span></div>`).join("");
 }
 
+const PAGES = {
+  overview: ["Overview", (s) => { overview(s); lossChart(s, "#loss", "#loss-legend"); }],
+  training: ["Training", (s) => { trainingFigs(s); lossChart(s, "#loss-t", "#loss-t-legend"); tputChart(s); }],
+  pipeline: ["Pipeline", (s) => { gpuMix(s); pipeChart(s); }],
+  workers: ["Workers", (s) => { gpuMix(s); table(s); }],
+  activity: ["Activity", (s) => events(s)],
+  gpus: ["Free GPUs", null], control: ["Control", (s) => renderInflight(s)], rotation: ["Rotation", null],
+};
+const ALIAS = { "": "overview", dashboard: "overview" };
 function render(s) {
   window.__last = s;
+  s.steps = s.steps || []; s.eval = s.eval || []; s.events = s.events || []; s.workers = s.workers || [];
+  s.inflight = s.inflight || []; s.units = s.units || [];
   $("#title").textContent = `${s.run.model} · ${s.run.name}`;
-  const st = s.run.status.startsWith("training") ? "training" : s.run.status.startsWith("waiting") ? "waiting"
-    : s.run.status.startsWith("finished") ? "finished" : "starting";
-  $("#status").innerHTML = statusHtml(st, s.run.status);
-  $("#meta").textContent = `coordinator ${s.run.coord} · ${s.run.n_units} units · micro-batch ${s.run.mb_seqs}×${s.run.seq} tok · ` +
-    `lr ${s.run.hparams.lr} · ${s.run.hparams.nesterov ? "NAdam" : "AdamW"} · batch ${s.run.hparams.target_batch}/unit-step · up ${fmt.dur(s.run.now - s.run.t0)}`;
-  if (PAGE === "dashboard") { kpis(s); lossChart(s); tputChart(s); pipeChart(s); gpuMix(s); table(s); events(s); }
-  if (PAGE === "control") renderInflight(s);
+  const rs = runState(s);
+  $("#status").innerHTML = statusHtml(rs, rs === "training" ? "training" : esc(s.run.status));
+  $("#meta").textContent = `coordinator ${s.run.coord} · ${s.run.n_units} units · micro-batch ${s.run.mb_seqs}×${s.run.seq} tokens · ` +
+    `lr ${s.run.hparams.lr} · ${s.run.hparams.nesterov ? "NAdam" : "AdamW"} · batch ${s.run.hparams.target_batch} sequences per step · up ${fmt.dur(s.run.now - s.run.t0)}`;
+  const live = s.workers.filter((w) => w.status === "ready" || w.status === "loading").length;
+  $("#badge-workers").textContent = live || "";
+  $("#badge-rot").textContent = s.rotation && s.rotation.every ? `g${s.rotation.gen}` : "";
+  const f = PAGES[PAGE] && PAGES[PAGE][1];
+  if (f) f(s);
 }
 
 async function tick() {
@@ -612,7 +923,7 @@ async function tick() {
     if (!r.ok) throw new Error(r.status);
     render(await r.json());
   } catch (e) {
-    $("#status").innerHTML = statusHtml("dead", "dashboard cannot reach the coordinator - retrying");
+    $("#status").innerHTML = statusHtml("dead", "cannot reach the coordinator · retrying");
   }
   setTimeout(tick, 1000);
 }
@@ -622,13 +933,14 @@ tick();
 // =====================================================================
 // key, routing, pages 2 and 3
 // =====================================================================
-let PAGE = "dashboard";
+let PAGE = "overview";
 const KEY = (() => {
   const q = new URLSearchParams(location.search).get("key");
   if (q) { sessionStorage.setItem("swarm-key", q); history.replaceState(null, "", location.pathname + location.hash); }
   return sessionStorage.getItem("swarm-key") || "";
 })();
-$("#keyinfo").textContent = KEY ? "🔑 control enabled · " : "read-only · ";
+$("#keyinfo").innerHTML = KEY ? `<span class="status"><span style="color:var(--good)">●</span>Control enabled</span>`
+  : `<span class="status"><span>○</span>Read-only</span>`;
 async function post(path, data) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Key": KEY }, body: JSON.stringify(data || {}) });
   const j = await r.json().catch(() => ({}));
@@ -638,19 +950,40 @@ async function post(path, data) {
 function setInflight(n) {
   fetch(`api/set?inflight=${n}`, { headers: { "X-Key": KEY } }).then((r) => { if (!r.ok) flash("in-flight change refused (control key?)"); });
 }
-function flash(msg) { $("#c-saved").textContent = msg; setTimeout(() => { if ($("#c-saved").textContent === msg) $("#c-saved").textContent = ""; }, 5000); }
+let toastT = null;
+function flash(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 4000);
+}
 const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 function route() {
-  PAGE = (location.hash || "#dashboard").slice(1);
-  if (!["dashboard", "gpus", "control"].includes(PAGE)) PAGE = "dashboard";
-  for (const p of ["dashboard", "gpus", "control"]) $(`#page-${p}`).hidden = p !== PAGE;
-  document.querySelectorAll("nav.tabs a").forEach((a) => a.classList.toggle("on", a.dataset.page === PAGE));
-  if (window.__last) render(window.__last);
+  let h = (location.hash || "").slice(1);
+  h = ALIAS[h] ?? h;
+  PAGE = PAGES[h] ? h : "overview";
+  for (const p of Object.keys(PAGES)) $(`#page-${p}`).hidden = p !== PAGE;
+  document.querySelectorAll(".side-nav a").forEach((a) => a.classList.toggle("on", a.dataset.page === PAGE));
+  $("#ptitle").textContent = PAGES[PAGE][0];
+  $("#root").classList.remove("drawer");
+  window.scrollTo(0, 0);
+  if (window.__last) render(window.__last);          // draw after the page is visible (real widths)
   if (window.__cluster) renderCluster(window.__cluster);
   if (window.__ctl) renderControl(window.__ctl);
   clusterTick(true); controlTick();
 }
+// sidebar: collapse on wide screens (remembered), drawer on narrow ones
+if (localStorage.getItem("swarm-side") === "collapsed") $("#root").classList.add("collapsed");
+$("#side-toggle").onclick = () => {
+  const r = $("#root");
+  if (matchMedia("(max-width: 900px)").matches) { r.classList.toggle("drawer"); return; }
+  r.classList.toggle("collapsed");
+  localStorage.setItem("swarm-side", r.classList.contains("collapsed") ? "collapsed" : "open");
+  setTimeout(() => window.__last && render(window.__last), 200);
+};
+document.addEventListener("click", (e) => {
+  const r = $("#root");
+  if (r.classList.contains("drawer") && !e.target.closest("#side") && !e.target.closest("#side-toggle")) r.classList.remove("drawer");
+});
 addEventListener("hashchange", route);
 
 // ---------- page 2: free GPUs
@@ -721,7 +1054,7 @@ function renderCluster(c) {
 let clusterTimer = null;
 async function clusterTick(force) {
   clearTimeout(clusterTimer);
-  if (PAGE === "gpus" || PAGE === "control" || force) {
+  if (PAGE === "gpus" || PAGE === "control" || PAGE === "rotation" || force) {
     try { const r = await fetch("api/cluster" + (force ? "?refresh=1" : ""), { cache: "no-store" }); if (r.ok) renderCluster(await r.json()); } catch (e) {}
   }
   clusterTimer = setTimeout(() => clusterTick(false), PAGE === "gpus" || PAGE === "control" ? 10000 : 60000);
@@ -733,7 +1066,8 @@ document.addEventListener("input", (e) => { if (e.target.closest("#c-form, #f-ex
 function renderControl(v) {
   window.__ctl = v;
   $("#badge-fetch").textContent = v.enabled ? "ON" : "OFF";
-  $("#badge-fetch").style.color = v.enabled ? "var(--good)" : "var(--text-secondary)";
+  $("#badge-fetch").style.color = v.enabled ? "var(--text-primary)" : "var(--text-secondary)";
+  if (PAGE === "rotation") return renderRotation(v);
   if (PAGE !== "control") return;
   const now = Date.now() / 1000;
   $("#c-state").innerHTML = v.done ? statusHtml("finished", "run finished - no more fetching") : v.enabled ? statusHtml("training", "ON") : statusHtml("left", "OFF");
@@ -831,7 +1165,7 @@ let ctlTimer = null;
 async function controlTick() {
   clearTimeout(ctlTimer);
   try { const r = await fetch("api/control", { cache: "no-store" }); if (r.ok) renderControl(await r.json()); } catch (e) {}
-  ctlTimer = setTimeout(controlTick, PAGE === "control" ? 2000 : 15000);
+  ctlTimer = setTimeout(controlTick, PAGE === "control" || PAGE === "rotation" ? 2000 : 15000);
 }
 route();
 
