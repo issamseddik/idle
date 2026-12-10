@@ -31,6 +31,8 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
@@ -308,6 +310,36 @@ def free_gpus(args, inv=None, jobs=None):
     return out
 
 
+def free_cpus(args, inv=None, jobs=None):
+    """CPU-only nodes with enough idle cores and RAM for one CPU worker (fp32 training in RAM).
+    GPU nodes are left alone: their cores belong to the GPU jobs. -> [{node, partition, kind, cores, mem_mb, limit}]"""
+    inv = inv if inv is not None else nodes()
+    parts = partitions()
+    jobs = jobs if jobs is not None else my_jobs()
+    pending = {j["req"] for j in jobs if j["state"] == "PENDING" and j["req"] and j["name"].startswith("sw-")}
+    allow = set(args.partitions.split(",")) if args.partitions else None
+    deny = set(args.exclude_partitions.split(",")) if args.exclude_partitions else set()
+    min_cores, max_cores = getattr(args, "cpu_min_cores", 16), getattr(args, "cpu_max_cores", 64)
+    min_mem = getattr(args, "cpu_min_mem_gb", 48) * 1024
+    out = []
+    for n in sorted(inv.values(), key=lambda n: n["node"]):
+        if n["total"] or any(b in n["state"] for b in BAD_STATES) or n["state"].startswith("alloc"):
+            continue
+        if n["node"] in getattr(args, "skip_nodes", ()) or n["node"] in pending:
+            continue
+        cands = [p for p in n["partitions"] if p not in NEVER and parts.get(p, {}).get("up")
+                 and (allow is None or p in allow) and p not in deny]
+        if not cands or n["cpus_idle"] < min_cores:
+            continue
+        free_mb = int((n.get("freemem") or n["mem"]) * 0.9)
+        if free_mb < min_mem:
+            continue
+        part = max(cands, key=lambda p: parts[p]["limit"])
+        out.append({"node": n["node"], "partition": part, "kind": "cpu", "cores": min(n["cpus_idle"], max_cores),
+                    "mem_mb": min(free_mb, getattr(args, "cpu_max_mem_gb", 240) * 1024), "limit": parts[part]["limit"]})
+    return out
+
+
 # --------------------------------------------------------------------------- #
 def env_for(args, run_dir):
     return dict(os.environ, IDLE_ROOT=ROOT, RUN_DIR=run_dir, MODEL_DIR=args.model_dir, DATA_DIR=args.data_dir,
@@ -317,18 +349,23 @@ def env_for(args, run_dir):
 def submit_worker(args, run, run_dir, g, k, extra_env=None):
     """ONE job on node g['node'] holding k GPUs = k workers (job limits count jobs, not GPUs)."""
     t = min(parse_time(args.time), g["limit"])
-    cmd = ["sbatch", "--parsable", "-J", f"sw-{run}-w", "-p", g["partition"], "-w", g["node"],
-           "--gres", f"gpu:{k}", "--cpus-per-task", str(g["cpus"] * k), "--mem", f"{g['mem_mb'] * k}M",
+    if g.get("kind") == "cpu":                  # one CPU worker using the whole allocation
+        res = ["--cpus-per-task", str(g["cores"]), "--mem", f"{g['mem_mb']}M"]
+        extra_env = dict(extra_env or {}, SWARM_DEVICE="cpu", SWARM_MEM_GB=f"{g['mem_mb'] / 1024 * 0.92:.0f}")
+    else:
+        res = ["--gres", f"gpu:{k}", "--cpus-per-task", str(g["cpus"] * k), "--mem", f"{g['mem_mb'] * k}M"]
+    cmd = ["sbatch", "--parsable", "-J", f"sw-{run}-w", "-p", g["partition"], "-w", g["node"], *res,
            "--time", fmt_time(t), "-o", os.path.join(run_dir, "logs", "worker-%j.out"),
            os.path.join(ROOT, "swarm", "slurm", "worker.slurm")]
     if args.dry_run:
         print("DRY", " ".join(cmd)); return None
     # called from inside a Slurm job (the coordinator), inherited SLURM_* variables would
     # leak into the new job's options: submit with a clean environment
-    env = {k_: v for k_, v in os.environ.items() if not k_.startswith("SLURM_")}
+    env = {k_: v for k_, v in os.environ.items() if not k_.startswith("SLURM_") and k_ not in ("SWARM_DEVICE", "SWARM_MEM_GB", "SWARM_GEN", "SWARM_MANUAL")}
     env.update(extra_env or {})                 # e.g. SWARM_GEN for a pipeline generation (sbatch exports ALL)
     jid = subprocess.run(cmd, check=True, capture_output=True, text=True, env=env).stdout.strip().split(";")[0]
-    print(f"  submitted job {jid}: {k} x {g['gpu']} on {g['node']} ({g['partition']}, {fmt_time(t)})")
+    what = f"CPU worker ({g['cores']} cores, {g['mem_mb'] // 1024} GB)" if g.get("kind") == "cpu" else f"{k} x {g['gpu']}"
+    print(f"  submitted job {jid}: {what} on {g['node']} ({g['partition']}, {fmt_time(t)})")
     return jid
 
 
@@ -340,9 +377,8 @@ def coord_alive(run, run_dir, jobs=None) -> str | None:
         return None
     try:
         addr = open(os.path.join(run_dir, "coord.addr")).read().strip()
-        host, port = addr.rsplit(":", 1)
-        import socket
-        with socket.create_connection((host, int(port)), timeout=5):
+        from common import _connect          # tries the InfiniBand name first, then Ethernet
+        with _connect(addr, 5):
             return addr
     except (OSError, ValueError):
         return None
@@ -682,6 +718,10 @@ def build_parser():
     ap.add_argument("--time", default="2-00:00:00", help="worker job time (clipped to the partition limit)")
     ap.add_argument("--cpus", type=int, default=8)
     ap.add_argument("--mem-gb", type=int, default=48)
+    ap.add_argument("--cpu-min-cores", type=int, default=16, help="a CPU node needs this many idle cores")
+    ap.add_argument("--cpu-max-cores", type=int, default=64, help="cores taken per CPU worker job")
+    ap.add_argument("--cpu-min-mem-gb", type=int, default=48, help="a CPU node needs this much free RAM")
+    ap.add_argument("--cpu-max-mem-gb", type=int, default=240, help="RAM taken per CPU worker job")
     ap.add_argument("--coord-partition", default="")
     ap.add_argument("--coord-time", default="7-00:00:00")
     ap.add_argument("--coord-cpus", type=int, default=16)

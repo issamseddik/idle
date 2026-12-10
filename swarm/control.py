@@ -43,7 +43,8 @@ LOOP_S = 5
 CLUSTER_EVERY = 20
 SETTABLE = {"enabled": bool, "interval": float, "max_gpus": int, "max_per_node": int,
             "exclude_gpus": list, "partitions": str, "exclude_partitions": str, "time": str, "max_jobs": int,
-            "rotate_every": int, "rotate_caps": str}
+            "rotate_every": int, "rotate_caps": str, "use_cpus": bool, "cpu_min_cores": int,
+            "rotate_slower_ok": float, "rescue_after": float, "rotate_copy_max": float, "rotate_copy_target": float}
 
 
 def load_key(run_dir: str) -> str:
@@ -59,7 +60,8 @@ def load_key(run_dir: str) -> str:
 def default_state():
     return {"enabled": False, "interval": 300.0, "max_gpus": 0, "max_per_node": 0, "exclude_gpus": [],
             "partitions": "", "exclude_partitions": "", "time": "2-00:00:00", "max_jobs": 0, "released": {},
-            "requests": [], "log": [], "executor": {}, "last_harvest": 0.0, "next_harvest": 0.0}
+            "requests": [], "log": [], "executor": {}, "last_harvest": 0.0, "next_harvest": 0.0,
+            "use_cpus": True, "cpu_min_cores": 16, "rotate_slower_ok": 0.0, "rescue_after": 90.0}
 
 
 class Control:
@@ -160,6 +162,7 @@ class Control:
                                   partitions=st.get("partitions") or "",
                                   exclude_partitions=st.get("exclude_partitions") or "",
                                   time=st.get("time") or "2-00:00:00", max_jobs=int(st.get("max_jobs") or 0),
+                                  cpu_min_cores=int(st.get("cpu_min_cores") or 16),
                                   model_dir=os.environ["MODEL_DIR"], data_dir=os.environ["DATA_DIR"])
 
     # ------------------------------------------------------------- executor --
@@ -256,38 +259,52 @@ class Control:
             if op == "harvest_now":
                 return []
             if op == "launch_gen":
-                return self.launch_gen(int(arg["gen"]), arg["nodes"])
+                return self.launch_gen(None if arg["gen"] is None else int(arg["gen"]), arg["nodes"])
+            if op == "include":
+                return self.launch_gen("manual", {arg["node"]: {"k": int(arg.get("k") or 1), "kind": arg.get("kind", "gpu")}})
             if op == "abort_gen":
                 ids = [j["id"] for j in scout.my_jobs(f"sw-{self.run}-")
-                       if j["state"] == "PENDING" and j["id"] in ((self._read().get("gens") or {}).get(str(arg)) or [])]
+                       if j["state"] == "PENDING" and j["id"] in ((self._read().get("gens") or {}).get(
+                           "rescue" if arg is None else str(arg)) or [])]
                 if ids:
                     subprocess.run(["scancel", *ids], check=True)
-                return [("rotate", f"generation {arg} cancelled: {len(ids)} pending job(s) removed")]
+                return [("rotate", f"{'rescue' if arg is None else f'generation {arg}'} cancelled: "
+                                   f"{len(ids)} pending job(s) removed")]
         except Exception as e:
             return [("error", f"{op} {arg or ''} failed: {e}")]
         return [("error", f"unknown request {op}")]
 
     def launch_gen(self, gen, nodes):
+        """Submit the jobs of a planned pipeline: nodes = {node: {k, kind}} (an int = k GPUs, older form).
+        gen None = rescue: the workers join the current pipeline at once (no SWARM_GEN)."""
         st = self._read()
         args = self.args_from(st)
         msgs, ids = [], []
+        label = "rescue" if gen is None else "include" if gen == "manual" else f"generation {gen}"
         with self._locked():
-            free = {g["node"]: g for g in scout.free_gpus(args)}
-            for node, k in nodes.items():
-                g = free.get(node)
+            gfree = {g["node"]: g for g in scout.free_gpus(args)}
+            cfree = {g["node"]: g for g in scout.free_cpus(args)}
+            for node, spec in nodes.items():
+                spec = spec if isinstance(spec, dict) else {"k": int(spec), "kind": "gpu"}
+                g = (cfree if spec.get("kind") == "cpu" else gfree).get(node)
                 if not g:
-                    msgs.append(("error", f"generation {gen}: {node} is no longer free, skipped"))
+                    msgs.append(("error", f"{label}: {node} is no longer free, skipped"))
                     continue
                 buf = StringIO()
+                env = ({} if gen is None else {"SWARM_MANUAL": "1"} if gen == "manual" else {"SWARM_GEN": str(gen)})
                 with redirect_stdout(buf):
-                    jid = scout.submit_worker(args, self.run, self.run_dir, g, min(int(k), g["free"]),
-                                              extra_env={"SWARM_GEN": str(gen)})
+                    k = 1 if spec.get("kind") == "cpu" else min(int(spec["k"]), g["free"])
+                    jid = scout.submit_worker(args, self.run, self.run_dir, g, k, extra_env=env)
                 if jid:
                     ids.append(jid)
-                msgs += [("rotate", f"generation {gen}: {line.strip()}") for line in buf.getvalue().splitlines() if line.strip()]
+                msgs += [("rotate", f"{label}: {line.strip()}") for line in buf.getvalue().splitlines() if line.strip()]
 
         def rec(st):
-            st.setdefault("gens", {})[str(gen)] = ids
+            key = "rescue" if gen is None else str(gen)
+            if gen is None or gen == "manual":          # several of them over time: append
+                st.setdefault("gens", {})[key] = st.get("gens", {}).get(key, []) + ids
+            else:
+                st.setdefault("gens", {})[key] = ids
         self.update(rec)
         return msgs
 
@@ -327,6 +344,7 @@ class Control:
         everything = scout.all_jobs()
         plan = scout.plan_jobs(args, self.run, everything, inv)
         eligible = {g["node"]: g for g in scout.free_gpus(args, inv=inv, jobs=everything)}
+        cpu_nodes = scout.free_cpus(args, inv=inv, jobs=everything)
         mine, asked = {}, {}
         for j in everything:
             if j["name"].startswith("sw-") and j["name"].endswith("-w"):
@@ -366,6 +384,8 @@ class Control:
                 "plan": [{"node": g["node"], "gpu": g["gpu"], "k": k, "partition": g["partition"],
                           "limit_min": g["limit"]} for g, k in plan["picks"]],
                 "left": plan["left"], "run_gpus": plan["run_gpus"], "run_jobs": run_jobs,
+                "cpu_nodes": [{"node": c["node"], "cores": c["cores"], "mem_mb": c["mem_mb"], "partition": c["partition"]}
+                              for c in cpu_nodes],
                 "other_jobs": sum(1 for j in everything if not j["name"].startswith(f"sw-{self.run}-"))}
 
     # ------------------------------------------------------------------ api --
@@ -379,6 +399,10 @@ class Control:
                 "partitions": st["partitions"], "exclude_partitions": st["exclude_partitions"], "time": st["time"],
                 "max_jobs": st["max_jobs"], "last_harvest": st["last_harvest"], "next_harvest": st["next_harvest"],
                 "rotate_every": int(st.get("rotate_every") or 0), "rotate_caps": st.get("rotate_caps") or "auto",
+                "use_cpus": bool(st.get("use_cpus", True)), "cpu_min_cores": int(st.get("cpu_min_cores") or 16),
+                "rotate_slower_ok": float(st.get("rotate_slower_ok") or 0), "rescue_after": float(st.get("rescue_after", 90) or 0),
+                "rotate_copy_max": float(st.get("rotate_copy_max", 900) or 0),
+                "rotate_copy_target": float(st.get("rotate_copy_target", 300) or 0),
                 "pending_requests": len(st.get("requests") or []), "log": (st.get("log") or [])[-120:],
                 "executor": {"who": ex.get("who"), "age": now - ex.get("beat", 0) if ex else None, "alive": bool(alive)},
                 "this": {"who": self.who, "slurm": self.slurm_ok}, "done": self.done_fn(), "run": self.run}
@@ -434,6 +458,29 @@ class Control:
                     st["rotate_now"] = time.time()
                     self.log(st, "request 'switch to a new pipeline now' from the dashboard", "request")
                 self.update(rq)
+                return 200, self.control_view()
+            if action == "include":
+                node, kind = str(data.get("node") or ""), "cpu" if data.get("kind") == "cpu" else "gpu"
+                k = max(1, int(data.get("k") or 1))
+                if not node:
+                    return 400, {"error": "node missing"}
+
+                def inc(st):
+                    st["requests"] = (st.get("requests") or []) + [
+                        {"op": "include", "arg": {"node": node, "kind": kind, "k": k}, "t": time.time()}]
+                    self.log(st, f"request 'include {node} ({k} GPU{'s' if k > 1 else ''})' from the dashboard" if kind == "gpu"
+                             else f"request 'include CPU node {node}' from the dashboard", "request")
+                self.update(inc)
+                return 200, self.control_view()
+            if action == "exclude":
+                wid = str(data.get("wid") or "")
+                if not wid:
+                    return 400, {"error": "wid missing"}
+
+                def exc(st):
+                    st["exclude"] = dict(st.get("exclude") or {}, **{wid: time.time()})
+                    self.log(st, f"request 'exclude worker {wid}' from the dashboard", "request")
+                self.update(exc)
                 return 200, self.control_view()
             if action in ("harvest_now", "release", "cancel_pending"):
                 def req(st):

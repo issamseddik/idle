@@ -160,6 +160,11 @@ button.primary { background: var(--btn); border-color: var(--btn); color: var(--
 button.primary:hover { opacity: .86; background: var(--btn); }
 button.big { padding: 8px 18px; font-size: 14px; }
 button.danger { color: var(--critical); }
+button.btn-xs { font-size: 11px; padding: 1px 8px; border-radius: 999px; line-height: 18px; flex-shrink: 0; white-space: nowrap; }
+.wk-1 .g { white-space: nowrap; }
+.wk-1 .tag-h { font-size: 10px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
+.wk.excl { opacity: .45; }
+.impact td.up { color: var(--good); } .impact td.down { color: var(--critical); }
 button:disabled { opacity: .35; cursor: not-allowed; }
 .scroll { overflow-x: auto; }
 .lbl-in { fill: #fff; font-size: 11px; font-weight: 600; pointer-events: none; }
@@ -171,6 +176,10 @@ button:disabled { opacity: .35; cursor: not-allowed; }
 .form label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); }
 .form input[type=number], .form input[type=text] { font: inherit; font-size: 14px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
 .form input:focus { outline: none; border-color: var(--text-secondary); }
+.form label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; color: var(--text-primary); }
+.form label.check input { width: 16px; height: 16px; accent-color: var(--text-primary); }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; font-size: 13px; }
+dl.kv dt { color: var(--text-secondary); } dl.kv dd { margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips label { flex-direction: row; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-primary); cursor: pointer; font-size: 13px; }
 .note { padding: 12px 16px; border-radius: 12px; background: var(--surface-2); font-size: 13px; margin-bottom: 16px; }
@@ -194,7 +203,9 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
 .link-arrow { flex: none; width: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-secondary); font-size: 11px; gap: 2px; }
 .link-arrow .ar { font-size: 16px; line-height: 1; color: var(--text-primary); }
 .wk { border-top: 1px solid var(--grid); padding: 10px 0 8px; cursor: default; }
-.wk-1 { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.wk-1 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; font-size: 13px; min-width: 0; }
+.wk-1 .id { flex: 1 1 60px; min-width: 0; }
+.stage > * { min-width: 0; }
 .wk-1 .g { font-weight: 600; }
 .wk-1 .id { color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wk-1 .t { margin-left: auto; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -228,7 +239,7 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
       <a href="#workers" data-page="workers"><span class="ico">▦</span>Workers<span class="badge" id="badge-workers"></span></a>
       <a href="#activity" data-page="activity"><span class="ico">↻</span>Activity</a>
       <div class="sec">Cluster</div>
-      <a href="#gpus" data-page="gpus"><span class="ico">◇</span>Free GPUs<span class="badge" id="badge-free">–</span></a>
+      <a href="#gpus" data-page="gpus"><span class="ico">◇</span>Free Compute<span class="badge" id="badge-free">–</span></a>
       <div class="sec">Operate</div>
       <a href="#control" data-page="control"><span class="ico">⏻</span>Control<span class="badge" id="badge-fetch">–</span></a>
       <a href="#rotation" data-page="rotation"><span class="ico">⟳</span>Rotation<span class="badge" id="badge-rot"></span></a>
@@ -301,6 +312,10 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
         <div class="block-h">Layer map <span class="muted" style="font-weight:400">· which stage holds each layer, and how many copies exist</span></div>
         <div class="scroll"><svg id="pipe" height="96"></svg></div>
       </section>
+      <section class="block">
+        <div class="block-h">Include / exclude by hand <span class="muted" style="font-weight:400">· training throughput in the minutes before vs after each change</span></div>
+        <div class="scroll"><table class="impact" id="p-impact"></table></div>
+      </section>
       <section class="block" id="p-gone-wrap" hidden>
         <div class="block-h">Other GPUs <span class="muted" style="font-weight:400">· spare copies, and workers that left this generation</span></div>
         <div class="chips" id="p-gone"></div>
@@ -320,9 +335,9 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
       <section class="card"><div class="events" id="events" style="max-height:none"></div></section>
     </main>
 
-    <!-- ===================== Free GPUs ===================== -->
+    <!-- ===================== Free Compute ===================== -->
     <main class="page wide" id="page-gpus" hidden>
-      <div class="page-head"><h1>Free GPUs</h1><p class="lead">The cluster right now, your Slurm limits, and what the next harvest would take.</p></div>
+      <div class="page-head"><h1>Free Compute</h1><p class="lead">The cluster right now: free GPUs and CPU nodes, your Slurm limits, and what the next harvest would take. <b>Include</b> puts a node into the running pipeline by hand (it is placed where it adds most); the throughput before and after is measured and shown on the Pipeline page.</p></div>
       <section class="grid kpis" id="g-kpis"></section>
       <div class="note" id="g-note" hidden></div>
       <section class="grid row2">
@@ -341,6 +356,10 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
         <h2>GPU nodes <span class="muted">· <i class="dot" style="background:var(--text-secondary)"></i> used by others · <i class="dot" style="background:var(--s1)"></i> this run · <i class="dot" style="background:var(--good)"></i> free</span>
           <span class="muted" style="float:right" id="g-age"></span></h2>
         <table id="g-nodes"></table>
+      </section>
+      <section class="card scroll" style="margin-top:16px">
+        <h2>CPU nodes usable by the pipeline <span class="muted">· CPU-only nodes with enough idle cores and RAM for one CPU worker</span></h2>
+        <table id="g-cpus"></table>
       </section>
     </main>
 
@@ -395,7 +414,7 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
 
     <!-- ===================== Rotation ===================== -->
     <main class="page" id="page-rotation" hidden>
-      <div class="page-head"><h1>Rotation</h1><p class="lead">Every N training steps, move the training to a new pipeline on the GPUs free at that moment, then release the old ones.</p></div>
+      <div class="page-head"><h1>Rotation</h1><p class="lead">Every N training steps, move the training to a new pipeline built from whatever compute is free at that moment (strongest GPUs first, CPU nodes when GPUs run short), then release the old devices. If units lose every holder, a rescue pipeline takes them over.</p></div>
       <section class="card">
         <div class="muted" style="font-size:13px">Now</div>
         <div class="big-toggle"><div class="state" id="r-state">–</div></div>
@@ -403,9 +422,16 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
         <div class="form" style="margin-top:20px">
           <label>Every N steps (0 = off)<input type="number" id="r-every" min="0"></label>
           <label>Max units per GPU, one per generation ('auto' or e.g. 4,8,12)<input type="text" id="r-caps"></label>
+          <label>Switch even if slower (0 = always; 1.2 = only if at most 20% slower)<input type="number" id="r-slower" min="0" step="0.1"></label>
+          <label>Rescue after units are uncovered for (s, 0 = off)<input type="number" id="r-rescue" min="0"></label>
+          <label>Cancel a switch whose state copy would exceed (s, 0 = no limit)<input type="number" id="r-copymax" min="0"></label>
+          <label>Spread over more nodes if one node needs longer than (s)<input type="number" id="r-copytarget" min="0"></label>
+          <label>Min idle cores of a CPU node<input type="number" id="r-cpucores" min="1"></label>
+          <label class="check"><input type="checkbox" id="r-cpus">Use CPU nodes in the pipeline</label>
         </div>
         <div class="controls" style="margin-top:18px"><button class="primary" id="r-save">Save</button><button id="r-now">Switch to a new pipeline now</button></div>
       </section>
+      <section class="card"><h2>Planning</h2><dl class="kv" id="r-plan"></dl></section>
       <section class="card scroll"><h2>History</h2><table id="r-hist"></table></section>
     </main>
   </div>
@@ -655,6 +681,7 @@ function pipeStages(s) {
   return { live, st, slow, spare };
 }
 function pipeChart(s) {
+  impactTable(s);
   const { live, st, slow, spare } = pipeStages(s), U = s.run.n_units, units = s.units;
   const uname = (u) => (units[u] || {}).name || u;
   const onW = {};
@@ -666,7 +693,7 @@ function pipeChart(s) {
   const uncovered = units.filter((u) => !u.holders.length).length;
   $("#p-figs").innerHTML =
     fig("Stages", nst || "–", s.rotation ? `generation ${s.rotation.gen}` : "&nbsp;") +
-    fig("GPUs", live.length, reps > 1 ? `up to ${reps} replicas per stage` : "one per stage") +
+    fig("Devices", live.length, reps > 1 ? `up to ${reps} replicas per stage` : "one per stage") +
     fig("In flight", `${s.kpi.inflight} <small>/ ${s.kpi.inflight_limit}</small>`, "micro-batches") +
     fig("Bottleneck", slow ? `Stage ${st.filter((x) => !x.gap).indexOf(slow) + 1}` : "–", slow ? `${(100 * slow.load).toFixed(0)}% busy · ${slow.mbs} micro-batch${slow.mbs === 1 ? "" : "es"} there` : "no stage is busy yet") +
     fig("Coverage", uncovered ? `<span class="warn" style="color:var(--critical)">✕ ${uncovered}</span>` : "✓ all", uncovered ? `of ${U} units uncovered` : `${U} units held`);
@@ -682,10 +709,11 @@ function pipeChart(s) {
       const busy = Math.max(0, Math.min(1, (w.util != null ? w.util / 100 : w.busy) || 0));
       const mem = w.mem ? Math.min(1, (w.mem_peak || 0) / w.mem) : 0;
       const banned = w.banned > 0;
-      return `<div class="wk${w.status === "loading" ? " loading" : ""}" data-wid="${esc(w.wid)}">
-        <div class="wk-1"><i class="dot" style="background:${c}"></i><span class="g">${esc(shortGpu(w.gpu))}</span>
+      return `<div class="wk${w.status === "loading" ? " loading" : ""}${w.excluded ? " excl" : ""}" data-wid="${esc(w.wid)}">
+        <div class="wk-1"><i class="dot" style="background:${c}"></i><span class="g">${esc(shortGpu(w.gpu))}</span>${w.manual ? `<span class="tag-h">by hand</span>` : ""}
           <span class="id" title="${esc(w.wid)} · ${esc(w.host || "")} · units ${w.start}–${w.end - 1}">${esc(w.wid)} · ${esc(w.host || "")}${w.start < g.a || w.end > g.b ? ` · also holds ${esc(uname(w.start))}–${esc(uname(w.end - 1))}` : ""}</span>
-          <span class="t">${w.status === "loading" ? "loading…" : banned ? `<span class="warn">✕ banned ${w.banned.toFixed(0)}s</span>` : `${fmt.ms(w.fwd_ms)} · ${fmt.ms(w.bwd_ms)}`}</span></div>
+          <span class="t">${w.excluded ? "leaving…" : w.status === "loading" ? "loading…" : banned ? `<span class="warn">✕ banned ${w.banned.toFixed(0)}s</span>` : `${fmt.ms(w.fwd_ms)} · ${fmt.ms(w.bwd_ms)}`}</span>
+          ${exclBtn(w)}</div>
         <div class="wk-2"><span>busy</span><span class="bar"><i style="width:${(100 * busy).toFixed(0)}%"></i></span><span class="num">${(100 * busy).toFixed(0)}%</span></div>
         ${w.mem && w.mem_peak ? `<div class="wk-2"><span>mem</span><span class="bar"><i style="width:${(100 * mem).toFixed(0)}%;background:var(--text-secondary)"></i></span><span class="num">${(100 * mem).toFixed(0)}%</span></div>` : ""}
         <div class="wk-mb">${mbs.slice(0, 16).map((mb) => `<i class="mb${mb.phase === "fwd" ? " f" : ""}" data-mb="${mb.mb}"></i>`).join("")}${mbs.length > 16 ? `<span class="muted" style="font-size:11px">+${mbs.length - 16}</span>` : ""}</div>
@@ -742,7 +770,7 @@ function pipeChart(s) {
   const gen = s.rotation ? s.rotation.gen : 0;
   const gone = s.workers.filter((w) => (w.status === "dead" || w.status === "left") && (w.gen ?? 0) === gen);
   $("#p-gone-wrap").hidden = !gone.length && !spare.length;
-  $("#p-gone").innerHTML = spare.map((w) => `<span class="pill"><i class="dot" style="background:${slot(gpuClass(w.gpu))}"></i>${esc(w.wid)} · ${esc(shortGpu(w.gpu))} · holds ${esc(uname(w.start))}–${esc(uname(w.end - 1))} · not on the main chain</span>`).join("") + gone.map((w) => `<span class="pill">${statusHtml(w.status, "")}${esc(w.wid)} · ${esc(shortGpu(w.gpu))} · units ${w.start}–${w.end - 1}</span>`).join("");
+  $("#p-gone").innerHTML = spare.map((w) => `<span class="pill"><i class="dot" style="background:${slot(gpuClass(w.gpu))}"></i>${esc(w.wid)} · ${esc(shortGpu(w.gpu))} · holds ${esc(uname(w.start))}–${esc(uname(w.end - 1))} · not on the main chain ${exclBtn(w)}</span>`).join("") + gone.map((w) => `<span class="pill">${statusHtml(w.status, "")}${esc(w.wid)} · ${esc(shortGpu(w.gpu))} · units ${w.start}–${w.end - 1}</span>`).join("");
 }
 function workerTip(w, s) {
   const st = w.status === "ready" ? (w.banned > 0 ? "banned" : "ready") : w.status;
@@ -790,7 +818,7 @@ function overview(s) {
   $("#ov-figs").innerHTML =
     fig("Eval loss", k.eval == null ? "–" : k.eval.toFixed(3), (s.eval || []).length > 1 ? `from ${s.eval[0][2].toFixed(3)}` : "held-out split") +
     fig("Throughput", `${fmt.si(k.tok_s)} <small>tok/s</small>`, `${fmt.si(p.tokens)} tokens trained`) +
-    fig("GPUs", `${live.length}`, r && r.stages ? `${r.stages} pipeline stage${r.stages === 1 ? "" : "s"}` : "&nbsp;") +
+    fig("Devices", `${live.length}`, r && r.stages ? `${r.stages} pipeline stage${r.stages === 1 ? "" : "s"}` : "&nbsp;") +
     (r && r.every ? fig("Generation", `${r.gen}`, rotationLine(r)) : fig("Uptime", fmt.dur(s.run.now - s.run.t0), `coordinator ${esc(s.run.coord)}`));
   // running on: the pipeline as one strip (fewest workers chaining unit 0 .. U)
   const U = s.run.n_units, segs = [];
@@ -836,13 +864,53 @@ function stepTile(s) {
     `<span class="muted" style="font-size:14px">${last ? " · step " + last[1] : ""}</span></div>` +
     `<div class="sub">${mean != null ? `mean of last ${recent.length} steps ${mean.toFixed(3)}` : `batch of ${s.run.hparams.target_batch} sequences`} · epoch ${s.progress.epoch}</div></div>`;
 }
+function soleUnits(w) {        // units no other active, non-excluded worker holds
+  const S = window.LAST_STATE; if (!S || !S.units) return [];
+  const act = new Set((S.workers || []).filter((x) => ["ready", "loading"].includes(x.status) && !x.excluded).map((x) => x.wid));
+  return S.units.filter((u) => u.u >= w.start && u.u < w.end && !(u.holders || []).some((h) => h !== w.wid && act.has(h))).map((u) => u.name);
+}
+function exclBtn(w) {
+  if (!["ready", "loading"].includes(w.status) || w.excluded) return "";
+  const sole = soleUnits(w);
+  const title = sole.length ? `only copy of ${sole.length > 3 ? sole.slice(0, 3).join(", ") + "…" : sole.join(", ")}: excluding it would stop training. Include a device first.`
+                            : "take this worker out of the pipeline (it finishes its micro-batches, then leaves)";
+  return `<button class="btn-xs danger" data-excl="${esc(w.wid)}" data-gpu="${esc(shortGpu(w.gpu))}" ${KEY && !sole.length ? "" : "disabled"} title="${esc(title)}">Exclude</button>`;
+}
+function impactTable(s) {
+  const im = s.impacts || { done: [], pending: [] };
+  const rows = im.pending.map((m) => `<tr><td>${fmt.time(m.t)}</td><td>${esc(m.what)}</td><td class="num">${fmt.n(m.before)} tok/s</td>
+      <td class="num muted">measuring… ${fmt.dur(m.left_s)}</td><td></td></tr>`).concat(im.done.slice().reverse().map((m) => {
+      const d = m.delta_pct;
+      return `<tr><td>${fmt.time(m.t)}</td><td>${esc(m.what)}</td><td class="num">${fmt.n(m.before)} tok/s</td><td class="num">${fmt.n(m.after)} tok/s</td>
+      <td class="num ${d == null ? "" : d >= 2 ? "up" : d <= -2 ? "down" : ""}"><b>${d == null ? "–" : Math.abs(d) < 0.5 ? "0%" : (d > 0 ? "+" : "") + d.toFixed(0) + "%"}</b></td></tr>`; }));
+  $("#p-impact").innerHTML = rows.length ? `<tr><th>when</th><th>change</th><th class="num">before</th><th class="num">after</th><th class="num">change</th></tr>` + rows.join("")
+    : `<tr><td class="muted">Nothing yet. Use <b>Include</b> on the Free Compute page or <b>Exclude</b> on a worker above; the effect on throughput appears here (a CPU node that helps raises it, one that slows the pipeline lowers it).</td></tr>`;
+}
+document.addEventListener("click", async (e) => {
+  const ex = e.target.closest("[data-excl]"), inc = e.target.closest("[data-inc]");
+  if (ex) {
+    const wid = ex.dataset.excl;
+    if (!confirm(`Exclude ${wid} (${ex.dataset.gpu}) from the pipeline?\n\nIt gets no new micro-batch, finishes the ones it has, saves the units only it holds, then leaves. If it was the only holder of some layers, a rescue takes them over after the rescue delay. The throughput before/after is measured.`)) return;
+    try { await post("api/control/exclude", { wid }); flash(`exclude ${wid} requested (applied within ~1 s)`); ex.disabled = true; } catch (err) { flash("refused: " + err.message); }
+  } else if (inc) {
+    const node = inc.dataset.inc, kind = inc.dataset.kind;
+    let k = 1;
+    if (kind === "gpu") {
+      const max = +inc.dataset.max || 1;
+      const a = max > 1 ? prompt(`Include how many ${inc.dataset.gpu} GPUs of ${node}? (1-${max}, one Slurm job)`, String(max)) : "1";
+      if (a == null) return;
+      k = Math.max(1, Math.min(max, parseInt(a, 10) || 1));
+    } else if (!confirm(`Include CPU node ${node} (${inc.dataset.cores} cores) in the running pipeline?\n\nIt is placed where its compute adds most, with few enough layers to keep each micro-batch within the time limit. The throughput before/after is measured once it is ready.`)) return;
+    try { await post("api/control/include", { node, kind, k }); flash(`include ${node} requested: the job is submitted within a few seconds`); inc.disabled = true; } catch (err) { flash("refused: " + err.message); }
+  }
+});
 function rotationLine(r) {
   if (!r) return "";
-  if (r.state === "provisioning") return `building generation ${r.target} on new GPUs (${fmt.dur(r.since)}) - training goes on`;
+  if (r.state === "provisioning") return `building generation ${r.target} on new devices (${fmt.dur(r.since)}) - training goes on`;
   if (r.state === "draining") return `finishing step ${Math.round(r.barrier / s_tb())} then switching to generation ${r.target}`;
   if (r.state === "handover") return `copying the training state to generation ${r.target}…`;
   if (!r.every) return "rotation off";
-  return `next check for new GPUs at step ${r.next_check}`;
+  return `next check for free compute at step ${r.next_check}`;
 }
 function s_tb() { return (window.__last && window.__last.run.hparams.target_batch) || 1; }
 // ---------- GPU mix (bars by class; colour = identity, label carries it too)
@@ -898,10 +966,11 @@ const PAGES = {
   pipeline: ["Pipeline", (s) => { gpuMix(s); pipeChart(s); }],
   workers: ["Workers", (s) => { gpuMix(s); table(s); }],
   activity: ["Activity", (s) => events(s)],
-  gpus: ["Free GPUs", null], control: ["Control", (s) => renderInflight(s)], rotation: ["Rotation", null],
+  gpus: ["Free Compute", null], control: ["Control", (s) => renderInflight(s)], rotation: ["Rotation", null],
 };
 const ALIAS = { "": "overview", dashboard: "overview" };
 function render(s) {
+  window.LAST_STATE = s;
   window.__last = s;
   s.steps = s.steps || []; s.eval = s.eval || []; s.events = s.events || []; s.workers = s.workers || [];
   s.inflight = s.inflight || []; s.units = s.units || [];
@@ -1035,9 +1104,14 @@ function renderCluster(c) {
   $("#g-plan").innerHTML = c.plan.length ? `<table><tr><th>node</th><th>GPUs</th><th>partition</th><th class="num">time limit</th></tr>` +
     c.plan.map((p) => `<tr><td>${p.node}</td><td><i class="dot" style="background:${slot(gpuClass(p.gpu))}"></i> ${p.k} × ${esc(shortGpu(p.gpu))}</td><td>${esc(p.partition)}</td><td class="num">${fmt.dur(p.limit_min * 60)}</td></tr>`).join("") + "</table>"
     : `<span class="muted">nothing: ${b.slots === 0 ? "no job slot left" : usable ? "per-run caps reached" : "no usable free GPU right now"}</span>`;
+  $("#g-cpus").innerHTML = (c.cpu_nodes || []).length
+    ? `<tr><th>node</th><th class="num">cores a worker gets</th><th class="num">RAM a worker gets</th><th>partition</th><th></th></tr>` +
+      c.cpu_nodes.map((n) => `<tr><td>${esc(n.node)}</td><td class="num">${n.cores}</td><td class="num">${fmt.n(n.mem_mb / 1024)} GB</td><td>${esc(n.partition)}</td>
+        <td><button class="btn-xs" data-inc="${esc(n.node)}" data-kind="cpu" data-cores="${n.cores}" ${KEY ? "" : "disabled"} title="add this CPU node to the running pipeline">Include</button></td></tr>`).join("")
+    : `<tr><td class="muted">none right now${window.__ctl && window.__ctl.use_cpus === false ? " (CPU nodes are switched off on the Rotation page)" : ""}</td></tr>`;
   // node table with segmented bars
   const planned = Object.fromEntries(c.plan.map((p) => [p.node, p.k]));
-  $("#g-nodes").innerHTML = `<tr><th>node</th><th>GPU</th><th>GPUs</th><th class="num">free</th><th class="num">this run</th><th>state</th><th>partition used</th><th class="num">idle CPUs</th><th>note</th></tr>` +
+  $("#g-nodes").innerHTML = `<tr><th>node</th><th>GPU</th><th>GPUs</th><th class="num">free</th><th class="num">this run</th><th>state</th><th>partition used</th><th class="num">idle CPUs</th><th>note</th><th></th></tr>` +
     nodes.map((n) => {
       const others = Math.max(0, n.used - n.mine), cls = gpuClass(n.gpu);
       const note = planned[n.node] ? `<span class="status"><span style="color:var(--good)">▲</span>next harvest takes ${planned[n.node]}</span>` :
@@ -1047,7 +1121,9 @@ function renderCluster(c) {
           <i style="flex:${others};background:var(--text-secondary);opacity:.45"></i><i style="flex:${n.mine};background:var(--s1)"></i><i style="flex:${n.free};background:var(--good)"></i></span></td>
         <td class="num">${n.free} / ${n.total}</td><td class="num">${n.mine || ""}</td>
         <td>${statusHtml(/drain|down|fail|maint/.test(n.state) ? "dead" : /alloc/.test(n.state) ? "leaving" : "ready", n.state)}</td>
-        <td>${esc(n.partition || n.partitions.join(","))}</td><td class="num">${n.cpus_idle}</td><td>${note}</td></tr>`;
+        <td>${esc(n.partition || n.partitions.join(","))}</td><td class="num">${n.cpus_idle}</td><td>${note}</td>
+        <td><button class="btn-xs" data-inc="${esc(n.node)}" data-kind="gpu" data-max="${n.eligible || 0}" data-gpu="${esc(shortGpu(n.gpu))}"
+          ${KEY && n.eligible > 0 && !n.why ? "" : "disabled"} title="${n.eligible > 0 && !n.why ? "add this node's free GPUs to the running pipeline" : "no usable free GPU on this node"}">Include</button></td></tr>`;
     }).join("");
   if (PAGE === "control") renderJobs(c);
 }
@@ -1140,27 +1216,47 @@ $("#c-save").onclick = async () => {
   await act("api/control/set", d, "settings saved");
 };
 let rotDirty = false;
-document.addEventListener("input", (e) => { if (e.target.id === "r-every" || e.target.id === "r-caps") rotDirty = true; });
+const ROT_FIELDS = ["r-every", "r-caps", "r-slower", "r-rescue", "r-copymax", "r-copytarget", "r-cpucores", "r-cpus"];
+document.addEventListener("input", (e) => { if (ROT_FIELDS.includes(e.target.id)) rotDirty = true; });
 function renderRotation(v) {
   const r = window.__last && window.__last.rotation;
-  if (!rotDirty) { $("#r-every").value = v.rotate_every; $("#r-caps").value = v.rotate_caps; }
+  if (!rotDirty) {
+    $("#r-every").value = v.rotate_every; $("#r-caps").value = v.rotate_caps; $("#r-slower").value = v.rotate_slower_ok ?? 0;
+    $("#r-rescue").value = v.rescue_after ?? 90; $("#r-copymax").value = v.rotate_copy_max ?? 900;
+    $("#r-copytarget").value = v.rotate_copy_target ?? 300; $("#r-cpucores").value = v.cpu_min_cores ?? 16; $("#r-cpus").checked = v.use_cpus !== false;
+  }
   $("#r-save").disabled = !KEY; $("#r-now").disabled = !KEY || v.done || (r && r.state !== "idle");
   if (!r) { $("#r-state").textContent = "–"; $("#r-sub").textContent = "needs the coordinator's state"; $("#r-hist").innerHTML = ""; return; }
   $("#r-state").innerHTML = `generation ${r.gen} <span class="muted" style="font-size:14px">· ${r.stages ?? "–"} stages · step ${r.step}</span>`;
   $("#r-sub").innerHTML = statusHtml(r.state === "idle" ? (r.every ? "ready" : "left") : "rotate", rotationLine(r)) + (r.msg ? ` · last check: ${esc(r.msg)}` : "");
-  $("#r-hist").innerHTML = `<tr><th>generation</th><th class="num">from step</th><th>GPUs</th><th class="num">stages</th><th class="num">max units/GPU</th>
-    <th class="num">waited for GPUs</th><th class="num">finishing the step</th><th class="num">training stopped</th><th class="num">old workers released</th><th>at</th></tr>` +
-    (r.hist.slice().reverse().map((h) => `<tr><td>${h.gen}</td><td class="num">${h.step}</td>
-      <td>${Object.entries(h.gpus).map(([g, n]) => `<i class="dot" style="background:${slot(gpuClass(g))}"></i>${n}× ${esc(shortGpu(g))}`).join(" ")}</td>
-      <td class="num">${h.stages}</td><td class="num">${h.cap}</td><td class="num">${fmt.dur(h.wait_s)}</td><td class="num">${(h.drain_s ?? 0).toFixed(1)} s</td>
+  const p = r.plan, learned = Object.entries(r.learned || {}), links = Object.entries(r.links || {});
+  const sec = (x) => x == null ? "–" : x < 10 ? x.toFixed(1) + " s" : fmt.dur(x);
+  $("#r-plan").innerHTML =
+    `<dt>pending plan</dt><dd>${p ? `~${sec(p.t_mb)} per micro-batch on ${p.n_gpu} GPU(s) + ${p.n_cpu} CPU node(s)` +
+      (p.t_cur ? ` <span class="muted">(current pipeline ~${sec(p.t_cur)})</span>` : "") : `<span class="muted">none</span>`}</dd>
+     <dt>current pipeline</dt><dd>${r.t_cur ? `~${sec(r.t_cur)} per micro-batch (measured)` : `<span class="muted">not measured yet</span>`}</dd>
+     <dt>measured device speed</dt><dd>${learned.length ? learned.map(([n, v]) => `${esc(n)} <b>${fmt.n(v, 3)}</b>`).join(" · ") + ` <span class="muted">effective TFLOP/s, replaces the table guess</span>` : `<span class="muted">learned after 3 micro-batches per device type</span>`}</dd>
+     <dt>network into nodes</dt><dd>${links.length ? links.map(([n, v]) => `${esc(n)} <b>${fmt.n(v)}</b> MB/s`).join(" · ") : `<span class="muted">measured at the first switch</span>`}</dd>
+     <dt>state copy</dt><dd>${r.est_copy_s != null ? `estimated ~${sec(r.est_copy_s)}, timeout ${sec(r.copy_timeout)}` : `<span class="muted">estimated by a bandwidth probe before each switch (training is not paused for it)</span>`}</dd>
+     <dt>coverage</dt><dd>${r.stall_s != null ? statusHtml("dead", `units uncovered for ${fmt.dur(r.stall_s)}`) : statusHtml("ready", "every unit has a holder")}
+       ${r.rescues ? ` · ${r.rescues} rescue(s)` : ""}${r.rescue_msg ? ` · ${esc(r.rescue_msg)}` : ""}</dd>`;
+  const devs = (h) => Object.entries(h.gpus).map(([g, n]) => `<i class="dot" style="background:${slot(gpuClass(g))}"></i>${n}× ${esc(shortGpu(g))}`).join(" ");
+  $("#r-hist").innerHTML = `<tr><th>generation</th><th class="num">from step</th><th>devices</th><th class="num">stages</th><th class="num">est. per micro-batch</th>
+    <th class="num">waited</th><th class="num">finishing the step</th><th class="num">link</th><th class="num">copy est.</th><th class="num">copied</th><th class="num">merged units</th><th class="num">training stopped</th><th class="num">old workers</th><th>at</th></tr>` +
+    (r.hist.slice().reverse().map((h) => `<tr><td>${h.gen}</td><td class="num">${h.step}</td><td>${devs(h)}</td>
+      <td class="num">${h.stages}</td><td class="num">${sec(h.est_t_mb)}</td><td class="num">${fmt.dur(h.wait_s)}</td><td class="num">${(h.drain_s ?? 0).toFixed(1)} s</td>
+      <td class="num">${h.link_mb_s ? fmt.n(h.link_mb_s) + " MB/s" : "–"}</td><td class="num">${sec(h.est_copy_s)}</td>
+      <td class="num">${h.copied_gb != null ? fmt.n(h.copied_gb, 2) + " GB" : "–"}</td><td class="num">${h.merged_units ?? "–"}</td>
       <td class="num"><b>${h.pause_s.toFixed(1)} s</b></td><td class="num">${h.old_workers}</td><td>${fmt.time(h.t)}</td></tr>`).join("")
-      || `<tr><td colspan="10" class="muted">no rotation yet</td></tr>`);
+      || `<tr><td colspan="14" class="muted">no rotation yet</td></tr>`);
 }
 $("#r-save").onclick = async () => {
   rotDirty = false;
-  await act("api/control/set", { rotate_every: +$("#r-every").value || 0, rotate_caps: ($("#r-caps").value || "auto").trim() }, "rotation settings saved");
+  await act("api/control/set", { rotate_every: +$("#r-every").value || 0, rotate_caps: ($("#r-caps").value || "auto").trim(),
+    rotate_slower_ok: +$("#r-slower").value || 0, rescue_after: +$("#r-rescue").value || 0, rotate_copy_max: +$("#r-copymax").value || 0,
+    rotate_copy_target: +$("#r-copytarget").value || 0, cpu_min_cores: +$("#r-cpucores").value || 16, use_cpus: $("#r-cpus").checked }, "rotation settings saved");
 };
-$("#r-now").onclick = () => act("api/control/rotate_now", {}, "switch requested: the coordinator checks the free GPUs now");
+$("#r-now").onclick = () => act("api/control/rotate_now", {}, "switch requested: the coordinator checks the free compute now");
 let ctlTimer = null;
 async function controlTick() {
   clearTimeout(ctlTimer);

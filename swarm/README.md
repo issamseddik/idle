@@ -62,19 +62,27 @@ gives each GPU what fits:
 With `--coord-args "--rotate-every 10"`, the training moves to a **new pipeline** every 10 training steps
 (1 step = `target_batch` sequences = one optimizer step of every unit):
 
-1. At step 10 the coordinator looks at the free GPUs. **Not enough** to hold all 38 units: it keeps the
-   current pipeline and checks again at every following step. **Enough:** it submits them as
-   *generation g+1*, and generation g **keeps training** while they start.
+1. At step 10 the coordinator looks at the **free compute**: free GPUs and free CPU-only nodes (see
+   "Any compute" below). It plans a pipeline from them, strongest devices first. **Not enough** to hold
+   all 38 units: it keeps the current pipeline and checks again at every following step. **Enough:** it
+   submits them as *generation g+1*, and generation g **keeps training** while they start.
 2. The new workers join in *standby*. They get spans planned for the **new** pipeline: its own split and
    its own number of stages, depending on the new GPUs (with `--rotate-caps 4,8,12` each generation also
    picks a different max-units-per-GPU, so the depth changes even on the same hardware). They allocate
    memory but take no weights yet.
-3. When the new generation covers every unit, dispatching stops at the **next step boundary**. The
-   in-flight micro-batches finish.
-4. **Handover:** each new worker copies the full training state of its units (fp32 weights, AdamW moments
-   and step, step counters, and the gradient accumulated so far towards the current step) from the old
-   workers, all in parallel. A unit that had several replicas gets their average (their accumulated
-   gradients are summed), so no replica's work is lost. This is exact: tested bitwise on CPU against an uninterrupted optimizer.
+3. When the new generation covers every unit, each new worker first **measures its network**: it fetches
+   a 128 MB test blob from 2 of its future sources, all workers at once, like the real copy. From that the
+   coordinator estimates the copy time. If the estimate is over `--rotate-copy-max` (900 s), the switch is
+   cancelled **before anything stops**. Otherwise the copy timeout is set to 3 × the estimate + 2 min
+   (min 5 min). Then dispatching stops at the **next step boundary** and the in-flight micro-batches finish.
+4. **Handover.** First, on the OLD side, each unit that has several replicas is merged: one replica,
+   chosen to spread the work over nodes, averages the others' weights and AdamW moments into itself.
+   Then each new worker copies the full training state of its units (fp32 weights, AdamW moments and
+   step, step counters) from that one copy. From the other replicas it takes only their partial gradient
+   (gradients are summed, so no replica's work is lost). All of this runs in parallel. Before this
+   change, a new worker pulled every replica in full: 16 B/param × replicas. Now it pulls 16 B/param
+   + 4 B/param per extra replica. The result is identical to pulling everything (tested: max
+   difference 0). It is also exact against an uninterrupted optimizer, tested bitwise on CPU.
 5. **Switch:** generation g+1 trains; generation g is retired, its Slurm jobs end and the GPUs go back to
    the cluster. The next 10 steps count from here.
 
@@ -96,9 +104,39 @@ the next try waits N steps; when there are simply not enough free GPUs, it check
 python swarm/scout.py start --run r1 --coord-local --coord-args "--rotate-every 10"
 python swarm/scout.py start --run r1 --coord-local --coord-args "--rotate-every 10 --rotate-caps 6,10,22"
 ```
-- Control page, **Pipeline rotation** card: change N (0 = off) or the caps live, "Switch to a new pipeline
-  now", and the history (GPUs, stages, time spent waiting for GPUs, time spent finishing the step,
-  **time training was stopped**). The Dashboard shows the generation, the number of stages and the step.
+- **Rotation page:** change live N (0 = off), the caps, switch-if-slower, the rescue delay, the copy
+  limit and target, the CPU minimum cores, and whether to use CPU nodes. "Switch to a new pipeline now".
+  - A **Planning** card: the pending plan, measured device speeds, measured network into nodes, the copy
+    estimate, and coverage/rescue status.
+  - The history: devices, stages, estimated micro-batch time, waiting, finishing the step, link MB/s,
+    copy estimate, GB copied, merged units, **time training was stopped**.
+
+  The **Free Compute** page also lists the CPU nodes the pipeline could use.
+
+### Include / exclude by hand (test whether a device helps)
+- **Free Compute page → Include** (on every GPU node and every CPU node). It submits one Slurm job on
+  that node (for a GPU node you choose how many GPUs). The worker joins the **running** pipeline, even in
+  rotation mode, where CPUs otherwise only take planned slots. It is placed where its compute adds most:
+  uncovered units first, otherwise the least-covered heavy units. A slow device gets only as many layers
+  as it can run in `rpc_timeout`/4 per micro-batch. It copies its units' state from a peer, and the
+  router sends it micro-batches when that is cheaper than waiting for the others.
+- **Pipeline page → Exclude** (on every worker). From then on the worker gets no new micro-batch. It
+  finishes the ones it has, saves the units only it holds, and leaves. Its Slurm job ends once all the
+  job's workers have left. **A worker that holds the only copy of some layers cannot be excluded**:
+  the button is greyed out (its tooltip names the layers), and the coordinator refuses the request too,
+  because training would stop until a new device loaded them (run r1, 10 Dec: excluding the only holder
+  of the head stopped training). Include a device that can hold them first.
+- **Rescue in every mode.** If layers lose their last copy (a crash, a node taken back), the rescue
+  submits compute for them after `rescue_after` (90 s), with or without rotation. Before 10 Dec it
+  only ran with rotation on.
+- **Impact.** For each include (once the worker is ready) and each exclude, the coordinator compares
+  training tokens/s over the `--impact-window` (120 s) before and after the change. The result is shown
+  in "Include / exclude by hand" on the Pipeline page and in Activity. Example from the CPU demo:
+  - including a CPU 6× slower than the GPUs: 1,095 → 1,094 tok/s, so it did not help (the router
+    rarely chose it);
+  - excluding one of 4 GPU replicas of the bottleneck stage: −5 % to −21 %.
+- In rotation mode, a worker included by hand belongs to the current generation and is retired at the
+  next switch. For a longer test, set "Every N steps" to 0 on the Rotation page.
 - Periodic fetching is off in rotation mode (it would take the free GPUs first), so don't pass `--loop`.
 - **Job slots.** Old and new generations overlap until the switch, so each generation, generation 0 at
   `start` included, takes only the **fewest nodes that hold the whole model** (all their free GPUs, one
@@ -113,10 +151,64 @@ python swarm/scout.py start --run r1 --coord-local --coord-args "--rotate-every 
   is streamed straight to the GPU, so the peak should stay at about what training itself uses.
 - Timing on the 8B: one step is 32 x 2048 tokens, i.e. seconds to a minute depending on the GPUs. The new
   generation's queue time, CUDA start and benchmark take minutes but overlap with training. What stops
-  training is the state copy: about 16 B/parameter, 96 GB in total, spread over all the new workers in
-  parallel. That is roughly 1-3 min on 10 Gb/s links, much less on InfiniBand.
+  training is the state copy: 16 B/parameter, ~3.1 GB per layer, ~130 GB in total.
+- **Why the first real switch took 30 min and timed out (run r1).** Three causes:
+  1. Every new worker sat on ONE node (node09), so 160 GB went through one network card.
+  2. Replicas were copied 2-3 times each.
+  3. Traffic went over the ~1 Gb/s Ethernet name: measured ~90 MB/s in total into node09, ~13 MB/s per stream.
+
+  What changed:
+  - **InfiniBand first.** Workers and the coordinator now advertise `node-ib|node:port`. Connections try
+    `node-ib` (ib0, e.g. `visu01-ib` = 10.7.18.101) and fall back to the plain name if it does not answer
+    within 5 s, then remember what worked. Force a name with `SWARM_HOST=...`; turn IB off with `SWARM_NO_IB=1`.
+  - **One copy per unit** (merge on the old side, above).
+  - **Probe before pausing** (above).
+  - **Spread when the network is slow.** The probe's MB/s into each node is remembered. When planning the
+    next generation, if one node would need more than `--rotate-copy-target` (300 s) to receive its
+    share, the planner uses fewer GPUs per node, i.e. more nodes and more network cards. It accepts this
+    only if a micro-batch gets at most 30 % slower, and never by adding CPU nodes. Tested against fake
+    Slurm on the 8B with `max_gpus` 8 and 5 free 4×A100 nodes:
+    - at 110 MB/s it plans 4 nodes × 2 GPUs: the slowest node receives its state in ~359 s instead of ~639 s, same speed;
+    - at 2500 MB/s it keeps 2 nodes × 4 GPUs.
+
+    When the planner already uses every free node (more GPUs = faster), there is nothing to spread to.
+  - The old-side merge also happens while training is stopped. The probe estimates it too (bytes into each
+    merging node at that node's measured rate) and adds it to the estimate that `--rotate-copy-max` checks.
 - Try it on one machine: `python swarm/local_demo.py --rotate-every 10` (random 2-6 simulated free GPUs
-  at each check, max units 2/3/4 per generation).
+  at each check, max units 2/3/4 per generation). With CPUs: `--rotate-pool local:0:3:1:4:6` means
+  0-3 simulated GPUs and 1-4 simulated CPU nodes at each check, CPUs 6× slower.
+
+### Any compute: GPUs and CPU nodes
+The goal is that training keeps going on whatever exists. Each pipeline generation is planned over every
+free device:
+- **Free GPUs**, and **free CPU-only nodes**: at least `cpu_min_cores` (16) idle cores and 48 GB of free
+  RAM. A CPU worker gets up to 64 cores and 240 GB; it trains in fp32 in RAM.
+- **Strongest first.** Device speed starts as a table guess (H200 400 … P5000 7 TFLOP/s; CPU 0.025
+  TFLOP/s per core). Once a device type has done 3 micro-batches, its **measured** speed replaces the
+  guess.
+- The planner looks for the smallest per-stage time T. It fills stages from the strongest device down,
+  by memory and speed. It adds replicas only when one device cannot meet T. A stage never mixes GPUs and
+  CPUs. It uses the fewest nodes (= Slurm jobs) whose plan is within 15 % of the best. A device whose
+  micro-batch would exceed `rpc_timeout`/4 is not used.
+- The plan becomes **slots**: each joining worker takes the strongest open slot of its kind that fits its
+  memory. CPU workers never pick a span of their own, because a CPU on the wrong span would slow down
+  everything.
+- **Policy:** `rotate_slower_ok` = 0 means always switch, even to a slower pipeline (this emulates GPUs
+  going away). Set it to 1.2 to switch only if the new pipeline is at most 20 % slower. `--no-cpus` or the
+  Rotation-page checkbox turns CPU nodes off.
+
+### Rescue: when units lose every holder
+If some units have had no live holder for `rescue_after` (90 s), the coordinator plans a small pipeline
+over free compute for **only those units** and submits it. Those workers join the current generation
+immediately. They take the weights from a peer if one is back, else from the last checkpoint, else from
+the base model, and log which. If nothing can be planned, it retries every `--rescue-wait` (300 s).
+Checkpoints hold weights only, so restored units restart their AdamW moments. Tested locally: all
+workers killed, units restored from checkpoint, training resumed.
+
+**Honest notes.** CPU speeds are estimates until measured. Nothing has run on a real CPU node of the
+cluster yet: the Slurm side (`sbatch` options, environment, `free_cpus`) was tested against fake Slurm
+commands. An 8B layer on a 64-core CPU takes about 10 s per micro-batch, so CPUs keep training alive
+rather than keep it fast.
 
 ## Job limits (AssocMaxJobsLimit)
 The cluster limits the number of jobs per user, not the number of GPUs. So scout submits **one job per node
@@ -140,9 +232,9 @@ costs a single job slot.
 | `coordinator.py` | registry, planner, router, trainers, eval, checkpoints, dashboard HTTP |
 | `worker.py` | one GPU, one span; fwd / bwd (recompute) / per-unit AdamW / gossip averaging / save |
 | `scout.py` | GPU harvesting on Slurm (inventory, start, harvest --loop, status, stop) |
-| `dashboard.html` | the live platform: sidebar + Overview, Training, Pipeline, Workers, Activity, Free GPUs, Control, Rotation |
-| `rotation.py` | pipeline generations: GPU pools (Slurm / local test), "enough GPUs?" check, stage count |
-| `control.py` | the Free GPUs / Control pages: cluster snapshot, start/stop fetching nodes, release jobs |
+| `dashboard.html` | the live platform: sidebar + Overview, Training, Pipeline, Workers, Activity, Free Compute, Control, Rotation |
+| `rotation.py` | pipeline generations: compute pools (Slurm GPUs + CPU nodes / local test), the planner (strongest first, slots, spread over nodes) |
+| `control.py` | the Free Compute / Control pages: cluster snapshot, start/stop fetching nodes, release jobs |
 | `serve_dashboard.py` | the same pages from `state.json` on visu01, without reaching the coordinator |
 | `export_hf.py` | per-unit checkpoints → a normal HF model folder |
 | `local_demo.py` | the whole system on one CPU machine (tiny model, kill + join) |
@@ -213,12 +305,12 @@ The ◐ button switches light / dark.
 | | **Pipeline** (`#pipeline`) | stages, GPUs, micro-batches in flight, bottleneck, coverage; the **stage flow** (one column per stage, its GPUs as replicas with busy %, memory and the micro-batches on them ● forward ○ backward; the busiest stage marked "bottleneck"); a **layer map** (which stage holds each layer, number of copies, uncovered layers); spare copies and workers that left |
 | | **Workers** (`#workers`) | GPU types in the swarm, per-worker table (status, generation, units, busy, memory, timings, network) |
 | | **Activity** (`#activity`) | full event log |
-| Cluster | **Free GPUs** (`#gpus`) | every GPU node: used by others / this run / free, state, the partition that would be used, why a free GPU is not usable; free GPUs by type; your Slurm limits and job slots; **what "Harvest now" would submit** (refreshed every 10 s) |
+| Cluster | **Free Compute** (`#gpus`) | **Include** button on every GPU and CPU node; every GPU node: used by others / this run / free, state, the partition that would be used, why a free GPU is not usable; free GPUs by type; your Slurm limits and job slots; **what "Harvest now" would submit** (refreshed every 10 s) |
 | Operate | **Control** (`#control`) | **Start / Stop fetching nodes**, Harvest now; settings (interval, max GPUs, max per node, GPU types to never take, partitions, job time limit); micro-batches in flight; the run's Slurm jobs with **release** buttons and "cancel pending"; the control log |
-| | **Rotation** (`#rotation`) | current pipeline generation, every-N-steps and caps settings, "switch now", history of switches |
+| | **Rotation** (`#rotation`) | current pipeline generation, rotation/CPU/rescue/copy settings, planning (measured speeds and links), "switch now", history of switches |
 
 *Stop fetching* only stops asking for **new** nodes: the swarm keeps the GPUs it has. To shrink it,
-*release* jobs one by one: a released node is not re-taken by harvesting for 2 h (the Free GPUs page says
+*release* jobs one by one: a released node is not re-taken by harvesting for 2 h (the Free Compute page says
 so). To end the run, `scout.py stop`. A process other than the coordinator submits workers only while the
 coordinator answers, so a crashed run never keeps collecting GPUs.
 

@@ -1,5 +1,6 @@
 #!/bin/bash
-# One Slurm job per NODE, holding k GPUs = k swarm workers (one process per GPU).
+# One Slurm job per NODE, holding k GPUs = k swarm workers (one process per GPU),
+# or, with SWARM_DEVICE=cpu, one CPU worker on a CPU-only node.
 # Packing GPUs into one job matters because the cluster limits the number of jobs
 # per user (AssocMaxJobsLimit), not the number of GPUs. Submitted by swarm/scout.py.
 # 5 min before the time limit Slurm sends USR1: every worker saves the units nobody
@@ -13,6 +14,20 @@ source "${VENV:-$IDLE_ROOT/venv}/bin/activate"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONUNBUFFERED=1
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 cd "$IDLE_ROOT"
+
+if [ "${SWARM_DEVICE:-}" = "cpu" ]; then
+  # CPU node: ONE worker using every core of the job and its RAM (fp32 training in host memory)
+  THREADS=${SLURM_CPUS_PER_TASK:-8}
+  export OMP_NUM_THREADS=$THREADS MKL_NUM_THREADS=$THREADS
+  echo "job $SLURM_JOB_ID on $(hostname) ($SLURM_JOB_PARTITION): CPU worker, $THREADS cores, ${SWARM_MEM_GB} GB"
+  python3 swarm/worker.py --run-dir "$RUN_DIR" --model-dir "$MODEL_DIR" --device cpu \
+      --threads "$THREADS" --mem-gb "${SWARM_MEM_GB:-32}" $WORKER_ARGS 2>&1 &
+  P=$!
+  trap 'echo "USR1/TERM: the CPU worker leaves gracefully"; kill -USR1 $P 2>/dev/null' USR1 TERM
+  while kill -0 "$P" 2>/dev/null; do wait "$P"; done
+  echo "CPU worker of job $SLURM_JOB_ID exited"
+  exit 0
+fi
 
 IFS=, read -ra GPUS <<< "${CUDA_VISIBLE_DEVICES:-0}"
 N=${#GPUS[@]}

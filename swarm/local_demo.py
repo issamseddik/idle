@@ -52,7 +52,9 @@ def main():
     ap.add_argument("--inflight", type=int, default=0, help="micro-batches in flight (0 = auto; 1 = serial, deterministic)")
     ap.add_argument("--rotate-every", type=int, default=0,
                     help="pipeline generations: every N steps move to a new pipeline (disables the kill/join test)")
-    ap.add_argument("--rotate-pool", default="local:2:6", help="simulated free GPUs at each check: local:LO:HI")
+    ap.add_argument("--rotate-pool", default="local:2:6",
+                    help="simulated free compute at each check: local:LO:HI[:CPU_LO:CPU_HI[:SLOWDOWN]] "
+                         "(e.g. local:0:3:1:4:6 = 0-3 GPUs and 1-4 CPU nodes 6x slower)")
     ap.add_argument("--rotate-caps", default="2,3,4", help="max units per worker, one picked per generation")
     ap.add_argument("--rotate-extra", default="", help="more coordinator args for the rotation (e.g. '--rotate-merge best')")
     args = ap.parse_args()
@@ -69,7 +71,7 @@ def main():
     run = os.path.join(args.work, "run")
     shutil.rmtree(run, ignore_errors=True)
     os.makedirs(run)
-    env = dict(os.environ, SWARM_HOST="127.0.0.1", OMP_NUM_THREADS="2", PYTHONUNBUFFERED="1")
+    env = dict(os.environ, SWARM_HOST=os.environ.get("SWARM_HOST", "127.0.0.1"), OMP_NUM_THREADS="2", PYTHONUNBUFFERED="1")
     logs = os.path.join(args.work, "logs")
     os.makedirs(logs, exist_ok=True)
 
@@ -84,14 +86,15 @@ def main():
         "--warmup", "5", "--max-units", str(args.max_units), "--eval-every", "200", "--eval-rows", "16",
         "--ckpt-every", "45", "--epochs", "1", "--max-rows", str(args.max_rows), "--ttl", "5", "--ban-s", "8", "--hop-ms", "5",
         "--mbps", str(args.mbps), "--latency-ms", str(args.latency_ms), "--threads", "2", "--linger", "5", "--inflight", str(args.inflight),
-        *(["--rotate-every", str(args.rotate_every), "--rotate-pool", args.rotate_pool, "--rotate-caps", args.rotate_caps,
-           "--rotate-local-args", "--threads 2", "--rotate-grace", "10", *args.rotate_extra.split()] if args.rotate_every else [])])
+        "--rotate-pool", args.rotate_pool, "--rotate-local-args", "--threads 2",     # also the rescue's pool
+        *(["--rotate-every", str(args.rotate_every), "--rotate-caps", args.rotate_caps,
+           "--rotate-grace", "10", *args.rotate_extra.split()] if args.rotate_every else [])])
     time.sleep(3)
 
     def start_worker(i, slow=0.0):
         procs[f"w{i}"] = spawn(f"worker{i}", [
             os.path.join(HERE, "worker.py"), "--run-dir", run, "--model-dir", model, "--device", "cpu",
-            "--sim-mem-gb", "4", "--threads", "2", "--slow-ms", str(slow),
+            "--sim-mem-gb", "4", "--threads", "2", "--slow-ms", str(slow), "--sim-name", "sim-gpu",
             "--mbps", str(args.mbps), "--latency-ms", str(args.latency_ms), "--coord-timeout", "30"])
 
     for i in range(args.workers):

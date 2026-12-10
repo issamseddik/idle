@@ -34,7 +34,7 @@ from collections import OrderedDict
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import RpcError, maybe_netsim, my_host, read_coord_addr, rpc, serve  # noqa: E402
+from common import RpcError, maybe_netsim, my_host, read_coord_addr, rpc, rpc_host, serve  # noqa: E402
 from model import MCfg, Span, load_unit_file, load_units_from_hf, save_unit, unit_flops_weight  # noqa: E402
 
 
@@ -48,8 +48,11 @@ def log(*a):
 def probe_device(args):
     if args.device == "cpu" or not torch.cuda.is_available():
         dev = torch.device("cpu")
-        mem = int((args.sim_mem_gb or 8) * 1e9)
-        return dev, {"gpu": "cpu", "mem": mem, "bf16": False, "cc": "cpu"}
+        # a CPU worker trains in fp32 in host RAM: its budget is the memory Slurm gave the job (--mem-gb)
+        mem = int((args.mem_gb or args.sim_mem_gb or 8) * 1e9)
+        name = args.sim_name or f"cpu-{torch.get_num_threads()}c"
+        return dev, {"gpu": name, "mem": mem, "bf16": False, "cc": "cpu", "kind": "cpu",
+                     "cores": torch.get_num_threads()}
     dev = torch.device("cuda", 0)
     torch.cuda.set_device(dev)
     p = torch.cuda.get_device_properties(dev)
@@ -59,13 +62,13 @@ def probe_device(args):
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
     mem = int(args.sim_mem_gb * 1e9) if args.sim_mem_gb else int(free)
-    return dev, {"gpu": p.name, "mem": mem, "bf16": bf16, "cc": f"{p.major}.{p.minor}",
-                 "mem_total": int(total)}
+    return dev, {"gpu": args.sim_name or p.name, "mem": mem, "bf16": bf16, "cc": f"{p.major}.{p.minor}",
+                 "mem_total": int(total), "kind": "gpu"}
 
 
 def bench_tflops(dev, bf16: bool) -> float:
     """Rough sustained matmul throughput, used only for the router's first guess."""
-    n = 4096 if dev.type == "cuda" else 512
+    n = 4096 if dev.type == "cuda" else 1024
     dt = torch.bfloat16 if bf16 else torch.float32
     a = torch.randn(n, n, device=dev, dtype=dt)
     b = torch.randn(n, n, device=dev, dtype=dt)
@@ -108,6 +111,50 @@ class Nvml:
 # --------------------------------------------------------------------------- #
 # the worker
 # --------------------------------------------------------------------------- #
+class PrioLock:
+    """One compute at a time; quick state reads (a joining peer copying our state, a checkpoint
+    snapshot) go before queued micro-batches. With a plain lock a busy worker, with ~10 micro-batches
+    queued, made each copied tensor wait seconds: copying one unit took minutes."""
+
+    def __init__(self):
+        self._c = threading.Condition(threading.Lock())
+        self._held, self._hi = False, 0
+
+    def _acquire(self, hi):
+        with self._c:
+            if hi:
+                self._hi += 1
+            while self._held or (not hi and self._hi):
+                self._c.wait()
+            if hi:
+                self._hi -= 1
+            self._held = True
+
+    def _release(self):
+        with self._c:
+            self._held = False
+            self._c.notify_all()
+
+    def __enter__(self):
+        self._acquire(False)
+        return self
+
+    def __exit__(self, *a):
+        self._release()
+
+    def first(self):
+        """`with lock.first():` = jump the queue (short operations only)."""
+        lock = self
+
+        class _F:
+            def __enter__(s):
+                lock._acquire(True)
+
+            def __exit__(s, *a):
+                lock._release()
+        return _F()
+
+
 class Worker:
     def __init__(self, args):
         self.args = args
@@ -115,9 +162,13 @@ class Worker:
         self.U = self.cfg.n_units
         self.dev, self.info = probe_device(args)
         self.amp = self.info["bf16"]
-        self.info["tflops"] = round(bench_tflops(self.dev, self.amp), 2)
+        # --sim-slowdown F (tests): this worker behaves F times slower than the machine it runs on
+        self.slowdown = max(1.0, args.sim_slowdown)
+        self.info["tflops"] = round(bench_tflops(self.dev, self.amp) / self.slowdown, 3)
+        if args.sim_name:
+            self.info["kind"] = "cpu" if args.sim_name.lower().startswith("cpu") else "gpu"
         self.nvml = Nvml()
-        self.lock = threading.Lock()          # one GPU: one compute at a time
+        self.lock = PrioLock()                # one GPU: one compute at a time; state reads go first
         self.cache = OrderedDict()            # (mb, a) -> (x, pos, steps_at_fwd, t)
         self.waiting = 0
         self.net = maybe_netsim(args.latency_ms, args.mbps)
@@ -134,7 +185,7 @@ class Worker:
     def join(self):
         a = self.args
         self.srv, self.port = serve(a.port, self.handle, self.net)
-        self.addr = f"{my_host()}:{self.port}"
+        self.addr = f"{rpc_host()}:{self.port}"
         self.coord = read_coord_addr(a.run_dir, wait=a.coord_wait)
         if self.coord is None:
             raise SystemExit(f"no coordinator address in {a.run_dir}/coord.addr")
@@ -143,6 +194,8 @@ class Worker:
         if a.span:
             req["want_span"] = [int(v) for v in a.span.split(":")]
         req["cache"] = a.cache
+        if os.environ.get("SWARM_MANUAL") == "1":
+            req["manual"] = True                 # included by hand from the Free Compute page
         self.gen = a.gen if a.gen >= 0 else int(os.environ.get("SWARM_GEN", "-1") or -1)
         if self.gen >= 0:
             req["gen"] = self.gen
@@ -224,7 +277,7 @@ class Worker:
         self.ready = True
 
     # -------------------------------------------- full training state transfer --
-    def fetch_state(self, u, addrs, merge=False, carry=None) -> bool:
+    def fetch_state(self, u, addrs, merge=False, carry=None, grads_from=()) -> bool:
         """Copy unit u's full training state (fp32 weights, optimizer moments and step,
         step counter) from the first holder in addrs that answers.
         merge=True (pipeline switch): average ALL replicas of the unit (weights, moments;
@@ -232,7 +285,9 @@ class Worker:
         carry: also take the gradient accumulated towards the current step (summed over
         replicas): the new holder just continues the step.
         Every tensor goes to the GPU as it arrives (one message per tensor and key, at most
-        ~2 GB for lm_head): host RAM stays at one tensor, GPU memory at what training uses."""
+        ~2 GB for lm_head): host RAM stays at one tensor, GPU memory at what training uses.
+        grads_from: other replicas whose weights were already merged into addrs[0] (merge_replicas):
+        from them only the partial gradient is taken (4 bytes/param instead of 16)."""
         carry = merge if carry is None else carry
         params = list(self.span.unit(u).parameters())
         t0, n_ok, nb, used = time.time(), 0, 0, []
@@ -285,6 +340,22 @@ class Worker:
                 break
         if not n_ok:
             return False
+        for addr in (grads_from if carry else ()):
+            try:
+                m, _, _, _ = rpc(addr, {"op": "get_state", "u": u, "list": True}, timeout=120)
+                if not m.get("acc_mb") or len(m["grads"]) != len(params):
+                    continue
+                for j, has in enumerate(m["grads"]):
+                    if has:
+                        _, t, _, n = rpc(addr, {"op": "get_state", "u": u, "j": j, "key": "grad"}, timeout=900)
+                        nb += n
+                        t = t["t"].to(params[j].device, params[j].dtype)
+                        gsum[j] = t if gsum[j] is None else gsum[j].add_(t)
+                g_seqs, g_mb = g_seqs + m.get("acc_seqs", 0), g_mb + m.get("acc_mb", 0)
+                used.append(addr + " (gradient)")
+            except Exception as e:
+                log(f"unit {u}: gradient from {addr} failed ({type(e).__name__}: {e})")
+                return False
         if n_ok > 1:
             with torch.no_grad():
                 for p in params:
@@ -310,24 +381,105 @@ class Worker:
         log(f"unit {u}: training state from {', '.join(used)}{' (replicas averaged)' if n_ok > 1 else ''} "
             f"(step {self.steps[u]}, {g_seqs} sequences of gradient carried over, {nb / 1e6:.0f} MB, "
             f"{time.time() - t0:.1f}s)")
+        self.copied_bytes = getattr(self, "copied_bytes", 0) + nb
         return True
+
+    def merge_replicas(self, meta):
+        """Pipeline switch, on the OLD side: average the other replicas' weights and AdamW moments of
+        each unit into this one (they sit on other nodes: many network cards work in parallel), so
+        the new holder copies ONE state instead of one per replica. Gradients are left alone (each
+        replica keeps its own; the new holder sums them). Per-tensor counts keep the result a valid
+        average even if a replica fails half-way."""
+        if not getattr(self, "ready", False):
+            return {"error": "not ready"}, None
+        t0, nb = time.time(), 0
+
+        def one(u, addrs):
+            nonlocal nb
+            params = list(self.span.unit(u).parameters())
+            st = self.opts[u].state
+            cnt, steps, merged = {}, self.steps[u], 0
+            mine = [sorted(k for k, v in st.get(p, {}).items() if torch.is_tensor(v)) for p in params]
+            for addr in addrs:
+                try:
+                    m, _, _, _ = rpc(addr, {"op": "get_state", "u": u, "list": True}, timeout=120)
+                    if m["keys"] != mine:
+                        continue                  # a replica that never stepped: not averaged
+                    for j, keys in enumerate(m["keys"]):
+                        for key in ["param"] + keys:
+                            _, t, _, n = rpc(addr, {"op": "get_state", "u": u, "j": j, "key": key}, timeout=900)
+                            nb += n
+                            dst = params[j] if key == "param" else st[params[j]][key]
+                            with self.lock, torch.no_grad():
+                                if key == "step" or not dst.is_floating_point() or dst.dim() == 0 and key != "param":
+                                    st[params[j]][key] = torch.maximum(dst, t["t"].to(dst.device, dst.dtype))
+                                    continue
+                                dst.add_(t["t"].to(dst.device, dst.dtype))
+                            cnt[(j, key)] = cnt.get((j, key), 1) + 1
+                    steps = max(steps, int(m["steps"]))
+                    merged += 1
+                except Exception as e:
+                    log(f"unit {u}: merging replica {addr} failed ({type(e).__name__}: {e})")
+            with self.lock, torch.no_grad():
+                for (j, key), c in cnt.items():
+                    (params[j] if key == "param" else st[params[j]][key]).div_(c)
+                self.steps[u] = steps
+            return merged
+
+        from concurrent.futures import ThreadPoolExecutor
+        units = {int(u): a for u, a in meta["units"].items() if self.start <= int(u) < self.end}
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            res = dict(zip(units, ex.map(lambda u: one(u, units[u]), units)))
+        log(f"merged replicas of units {sorted(res)} into this copy ({nb / 1e6:.0f} MB, {time.time() - t0:.0f}s)")
+        return {"ok": True, "merged": {str(u): n for u, n in res.items()}, "bytes": nb}, None
+
+    # ------------------------------------------------- bandwidth probe (switch) --
+    def probe_blob(self, meta):
+        n = int(meta.get("mb", 64)) << 20
+        if getattr(self, "_blob", None) is None or self._blob.numel() != n:
+            self._blob = torch.zeros(n, dtype=torch.uint8)
+        return {"ok": True}, {"b": self._blob}
+
+    def probe_bw(self, meta):
+        """Measure what the state copy would get: fetch a test blob from these sources, 2 at a time
+        (the handover's own parallelism). -> MB/s"""
+        from concurrent.futures import ThreadPoolExecutor
+        addrs, mb = meta["addrs"], int(meta.get("mb", 64))
+
+        def get(a):
+            try:
+                return rpc(a, {"op": "probe_blob", "mb": mb}, timeout=300)[3]
+            except Exception as e:
+                log(f"bandwidth probe from {a} failed: {e}")
+                return 0
+        t0 = time.time()
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            got = sum(ex.map(get, addrs))
+        dt = max(1e-3, time.time() - t0)
+        return {"ok": got > 0, "mb_s": got / dt / 1e6, "bytes": got, "s": dt}, None
 
     def get_state(self, meta):
         u = meta["u"]
         if not getattr(self, "ready", False) or not (self.start <= u < self.end):
             return {"error": "unit not held"}, None
-        with self.lock:
-            params = list(self.span.unit(u).parameters())
-            st = self.opts[u].state
-            if meta.get("list"):
+        params = list(self.span.unit(u).parameters())
+        st = self.opts[u].state
+        if meta.get("list"):
+            with self.lock.first():               # consistent view of the keys and counters
                 keys = [sorted(k for k, v in st.get(p, {}).items() if torch.is_tensor(v)) for p in params]
                 grads = [p.grad is not None for p in params]
                 return {"ok": True, "steps": self.steps[u], "keys": keys, "grads": grads,
                         "acc_seqs": self.acc_seqs[u], "acc_mb": self.acc_mb[u]}, None
-            p = params[meta["j"]]
-            v = p if meta["key"] == "param" else p.grad if meta["key"] == "grad" else st[p][meta["key"]]
-            return {"ok": True}, {"t": v.detach().float().cpu().clone() if v.is_floating_point()
-                                  else v.detach().cpu().clone()}
+        # one tensor: read WITHOUT waiting for queued micro-batches. A forward never changes it; an
+        # optimizer step or gradient accumulation running at the same time can only make the copy a
+        # mix of two consecutive steps (harmless for a joining replica). During a pipeline switch
+        # training is stopped, so the copy is exact there.
+        p = params[meta["j"]]
+        v = p if meta["key"] == "param" else p.grad if meta["key"] == "grad" else st.get(p, {}).get(meta["key"])
+        if v is None:
+            return {"error": f"no {meta['key']} for tensor {meta['j']} of unit {u} (yet)"}, None
+        return {"ok": True}, {"t": v.detach().float().cpu().clone() if v.is_floating_point()
+                              else v.detach().cpu().clone()}
 
     def handover(self, meta):
         """Standby -> ready: receive the whole span's training state from the old pipeline."""
@@ -337,10 +489,12 @@ class Worker:
         srcs = meta["sources"]
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=2) as ex:      # bounded network / memory
-            ok = dict(zip(range(self.start, self.end),
-                          ex.map(lambda u: self.fetch_state(u, srcs[str(u)], merge=meta.get("merge", True),
-                                                            carry=True),
-                                 range(self.start, self.end))))
+            def get(u):
+                src = srcs[str(u)]
+                if isinstance(src, dict):          # merged on the old side: one state + the others' gradients
+                    return self.fetch_state(u, src["from"], merge=False, carry=True, grads_from=src.get("grads", []))
+                return self.fetch_state(u, src, merge=meta.get("merge", True), carry=True)
+            ok = dict(zip(range(self.start, self.end), ex.map(get, range(self.start, self.end))))
         bad = [u for u, v in ok.items() if not v]
         if bad:
             return {"error": f"handover failed for units {bad}"}, None
@@ -349,7 +503,8 @@ class Worker:
         self.ready = True
         log(f"handover done in {time.time() - t0:.0f}s: units [{self.start},{self.end}) at steps "
             f"{sorted(set(self.steps.values()))}")
-        return {"ok": True, "s": time.time() - t0, "steps": {str(u): self.steps[u] for u in self.steps}}, None
+        return {"ok": True, "s": time.time() - t0, "steps": {str(u): self.steps[u] for u in self.steps},
+                "bytes": getattr(self, "copied_bytes", 0)}, None
 
     def flush(self):
         """Step the units that hold a partial gradient accumulation (pipeline switch)."""
@@ -383,6 +538,12 @@ class Worker:
             return self.get_state(meta)
         if op == "handover":
             return self.handover(meta)
+        if op == "merge_replicas":
+            return self.merge_replicas(meta)
+        if op == "probe_blob":
+            return self.probe_blob(meta)
+        if op == "probe_bw":
+            return self.probe_bw(meta)
         if op == "flush":
             return self.flush() if getattr(self, "ready", False) else ({"error": "not ready"}, None)
         if op == "ping":
@@ -413,6 +574,8 @@ class Worker:
                     threading.Thread(target=self.graceful_exit, daemon=True).start()
                 return {"error": f"OOM: {str(e)[:200]}"}, None
             self._sync()
+            if self.slowdown > 1:
+                time.sleep((self.slowdown - 1) * (time.time() - t0))
             dt = (time.time() - t0) * 1000
         self.st["busy_s"] += dt / 1000
         key = "fwd_ms" if op == "fwd" else "bwd_ms"
@@ -545,7 +708,7 @@ class Worker:
         for u in units:
             if not (self.start <= u < self.end):
                 continue
-            with self.lock:
+            with self.lock.first():
                 steps = self.steps[u]
                 sd_mod = self.span.unit(u)
                 tmp = {k: v.detach().float().cpu().clone() for k, v in sd_mod.state_dict().items()}
@@ -591,6 +754,9 @@ class Worker:
                 if r.get("retire"):
                     log(f"pipeline generation {r.get('gen')} took over: retiring, the GPU is released")
                     self.stop.set(); break
+                if r.get("leave") and not getattr(self, "_leaving", False):
+                    log("excluded from the dashboard: leaving the swarm")
+                    threading.Thread(target=self.graceful_exit, daemon=True).start()
                 if r.get("save"):
                     threading.Thread(target=self.save_units, args=(r["save"], r["ckpt_dir"]),
                                      daemon=True).start()
@@ -620,6 +786,15 @@ class Worker:
                                  "leaving": True}, timeout=10)
         except Exception as e:
             log("leave failed:", e)
+        # finish the micro-batches already here (queued, or forwarded and waiting for their backward):
+        # the coordinator stops routing new ones to a leaving worker
+        t0 = idle = time.time()
+        while time.time() - t0 < 60 and time.time() - idle < 2.0:     # idle for 2 s in a row
+            if self.waiting or self.cache:
+                idle = time.time()
+            time.sleep(0.1)
+        if self.waiting or self.cache:
+            log(f"left with {self.waiting} queued and {len(self.cache)} unfinished micro-batches (re-sent elsewhere)")
         self.stop.set()
 
     def run(self):
@@ -644,6 +819,9 @@ def main():
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--device", default="auto")
     ap.add_argument("--sim-mem-gb", type=float, default=0, help="pretend this much memory (tests)")
+    ap.add_argument("--mem-gb", type=float, default=0, help="CPU worker: host RAM it may use (the Slurm job's memory)")
+    ap.add_argument("--sim-name", default="", help="tests: report this device name ('cpu...' = a CPU)")
+    ap.add_argument("--sim-slowdown", type=float, default=1.0, help="tests: behave this many times slower")
     ap.add_argument("--span", default="", help="force a span 'a:b' (debug)")
     ap.add_argument("--cache", type=int, default=8, help="cached forward inputs")
     ap.add_argument("--max-oom", type=int, default=3, help="leave after this many OOMs")

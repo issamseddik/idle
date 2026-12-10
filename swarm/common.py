@@ -83,8 +83,21 @@ def send_msg(sock, meta, tensors=None, netsim: "NetSim | None" = None) -> int:
     return nbytes
 
 
+MAX_MSG = 1 << 38          # 256 GiB: a larger length is not a swarm message (e.g. a browser on this port)
+
+
 def recv_msg(sock):
-    (n,) = struct.unpack("!Q", bytes(_recv_exact(sock, 8)))
+    raw = bytes(_recv_exact(sock, 8))
+    (n,) = struct.unpack("!Q", raw)
+    if n > MAX_MSG:
+        if raw[:4] in (b"GET ", b"POST", b"HEAD", b"PUT ", b"OPTI"):
+            try:
+                sock.sendall(b"HTTP/1.0 400 Bad Request\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n"
+                             b"This is a swarm worker/coordinator RPC port, not the dashboard.\n"
+                             b"Tunnel to the dashboard port instead (8080 by default; see runs/<run>/dashboard.url).\n")
+            except OSError:
+                pass
+        raise ConnectionError(f"not a swarm message (length {n})")
     return unpack(_recv_exact(sock, n))
 
 
@@ -104,10 +117,33 @@ def _tune(s: socket.socket):
             pass
 
 
+_ROUTE = {}                    # "a|b:port" -> the host alternative that answered last time
+
+
+def _connect(addr: str, timeout: float):
+    """addr = 'host:port' or 'fast|fallback:port' (e.g. 'node09-ib|node09:4321'): the InfiniBand name
+    first, the Ethernet name if the fast one is unreachable from here. The choice is remembered."""
+    hosts, port = addr.rsplit(":", 1)
+    alts = hosts.split("|")
+    known = _ROUTE.get(addr)
+    order = ([known] + [h for h in alts if h != known]) if known else alts
+    err = None
+    for i, h in enumerate(order):
+        try:
+            s = socket.create_connection((h, int(port)), timeout=min(timeout, 5.0) if i < len(order) - 1 else timeout)
+            s.settimeout(timeout)
+            _ROUTE[addr] = h
+            return s
+        except OSError as e:
+            err = e
+            if _ROUTE.get(addr) == h:
+                _ROUTE.pop(addr, None)
+    raise err
+
+
 def rpc(addr: str, meta: dict, tensors=None, netsim=None, timeout: float = 120.0):
     """Returns (meta, tensors, bytes_sent, bytes_received)."""
-    host, port = addr.rsplit(":", 1)
-    with socket.create_connection((host, int(port)), timeout=timeout) as s:
+    with _connect(addr, timeout) as s:
         _tune(s)
         sent = send_msg(s, meta, tensors, netsim)
         rmeta, rt = recv_msg(s)
@@ -170,8 +206,26 @@ def maybe_netsim(latency_ms, mbps):
 # helpers
 # --------------------------------------------------------------------------- #
 def my_host() -> str:
-    """Name other cluster nodes can reach us at (compute nodes resolve each other)."""
-    return os.environ.get("SWARM_HOST") or socket.gethostname()
+    """Plain name of this machine (for display and for the dashboard URL)."""
+    return socket.gethostname()
+
+
+def rpc_host() -> str:
+    """What other nodes should connect to for RPCs: the InfiniBand name '<host>-ib' when it resolves
+    (10-100x the bandwidth of Ethernet: pipeline switches copy ~16 bytes per parameter), then the
+    plain name as a fallback ('node09-ib|node09'). SWARM_HOST overrides; SWARM_NO_IB=1 disables."""
+    if os.environ.get("SWARM_HOST"):
+        return os.environ["SWARM_HOST"]
+    h = socket.gethostname()
+    if os.environ.get("SWARM_NO_IB"):
+        return h
+    for ib in (f"{h}-ib", f"{h.split('.')[0]}-ib"):
+        try:
+            socket.gethostbyname(ib)
+            return f"{ib}|{h}"
+        except OSError:
+            continue
+    return h
 
 
 def read_coord_addr(run_dir: str, wait: float = 0.0) -> str | None:
