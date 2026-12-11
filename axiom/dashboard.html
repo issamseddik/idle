@@ -1,0 +1,1903 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Axiom · live</title>
+<style>
+/* ---------------------------------------------------------------------------
+   Minimal, monochrome: ink on white, hairlines instead of boxes, colour only
+   for data identity (GPU types) and status. Palette validated in both modes.
+   --------------------------------------------------------------------------- */
+.viz-root {
+  color-scheme: light;
+  --bg: #ffffff; --side: #f9f9f9; --surface-1: #ffffff; --surface-2: #f4f4f4; --hover: #efefef;
+  --border: #e8e8e8; --grid: #eeeeee; --axis: #c2c2c2;
+  --text-primary: #0d0d0d; --text-secondary: #6b6b6b; --good-text: #006c10;
+  --btn: #0d0d0d; --btn-ink: #ffffff;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --seq-0: #f4f4f4; --seq-1: #b6d5f8; --seq-2: #6aabf1; --seq-3: #257de0; --seq-4: #1757ac;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --bg: #121212; --side: #171717; --surface-1: #121212; --surface-2: #1f1f1f; --hover: #242424;
+    --border: #2a2a2a; --grid: #232323; --axis: #474747;
+    --text-primary: #ececec; --text-secondary: #9b9b9b; --good-text: #53c556;
+    --btn: #ececec; --btn-ink: #0d0d0d;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --seq-0: #1f1f1f; --seq-1: #0f4a96; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #84b9f3;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --bg: #121212; --side: #171717; --surface-1: #121212; --surface-2: #1f1f1f; --hover: #242424;
+  --border: #2a2a2a; --grid: #232323; --axis: #474747;
+  --text-primary: #ececec; --text-secondary: #9b9b9b; --good-text: #53c556;
+  --btn: #ececec; --btn-ink: #0d0d0d;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+  --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  --seq-0: #1f1f1f; --seq-1: #0f4a96; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #84b9f3;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+.viz-root { background: var(--bg); color: var(--text-primary); min-height: 100vh; display: flex;
+  font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+.muted { color: var(--text-secondary); }
+.num, td.num, th.num { font-variant-numeric: tabular-nums; }
+
+/* ---- sidebar ---- */
+#side { width: 248px; flex: none; background: var(--side); height: 100vh; position: sticky; top: 0;
+  display: flex; flex-direction: column; padding: 18px 12px 14px; transition: width .18s ease, padding .18s ease; overflow: hidden; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 2px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; }
+.brand .mark { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text-primary); position: relative; flex: none; }
+.brand .mark::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--text-primary); }
+#title { padding: 0 10px 16px 38px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-nav { display: flex; flex-direction: column; gap: 1px; overflow-y: auto; flex: 1; }
+.side-nav .sec { font-size: 12px; color: var(--text-secondary); padding: 16px 10px 6px; white-space: nowrap; }
+.side-nav a { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 10px; text-decoration: none;
+  color: var(--text-primary); white-space: nowrap; font-size: 14px; }
+.side-nav a:hover { background: var(--hover); }
+.side-nav a.on { background: var(--hover); font-weight: 600; }
+.side-nav a .ico { width: 18px; text-align: center; color: var(--text-secondary); flex: none; font-size: 13px; }
+.side-nav .badge { margin-left: auto; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.side-foot { border-top: 1px solid var(--border); padding: 12px 10px 0; display: flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; }
+.side-foot #keyinfo { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.viz-root.collapsed #side { width: 0; padding-left: 0; padding-right: 0; }
+
+/* ---- main column ---- */
+.main { flex: 1; min-width: 0; }
+.topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 28px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); }
+.topbar .ptitle { font-weight: 600; font-size: 15px; }
+.topbar #status { margin-left: auto; font-size: 13px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+.iconbtn { border: 0; background: transparent; color: var(--text-secondary); font-size: 18px; width: 34px; height: 34px; border-radius: 10px; cursor: pointer; padding: 0; }
+.iconbtn:hover { background: var(--hover); color: var(--text-primary); }
+.page { max-width: 1180px; margin: 0 auto; padding: 12px 28px 80px; }
+.page.wide { max-width: none; }
+.page[hidden] { display: none !important; }
+h1 { font-size: 34px; line-height: 1.15; margin: 0; font-weight: 600; letter-spacing: -0.025em; }
+h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; letter-spacing: -0.005em; }
+h2 .muted, .block-h .muted { font-weight: 400; font-size: 13px; }
+.lead { color: var(--text-secondary); font-size: 15px; margin: 8px 0 0; }
+.eyebrow { font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; }
+
+/* ---- overview ---- */
+.ov-head { padding: 28px 0 8px; }
+.progress { height: 2px; background: var(--border); margin-top: 22px; border-radius: 1px; overflow: hidden; }
+.progress > i { display: block; height: 100%; background: var(--text-primary); transition: width .6s ease; }
+.hero-row { display: grid; grid-template-columns: minmax(240px, 1.1fr) 2fr; gap: 40px; align-items: end; padding: 40px 0 36px; border-bottom: 1px solid var(--border); }
+.hero .label, .fig .label { font-size: 13px; color: var(--text-secondary); }
+.hero-num { font-size: 72px; line-height: 1; font-weight: 500; letter-spacing: -0.04em; margin: 10px 0 10px; }
+.hero .sub { font-size: 13px; color: var(--text-secondary); }
+.delta-good { color: var(--good-text); }
+.figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
+.fig .value { font-size: 26px; font-weight: 500; letter-spacing: -0.02em; margin-top: 6px; white-space: nowrap; }
+.fig .value small { font-size: 14px; color: var(--text-secondary); font-weight: 400; letter-spacing: 0; }
+.fig .sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.block { padding: 32px 0; border-bottom: 1px solid var(--border); }
+.block:last-child { border-bottom: 0; }
+.block-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px; font-weight: 600; font-size: 15px; }
+.block-h a, .link { margin-left: auto; font-weight: 400; font-size: 13px; color: var(--text-secondary); text-decoration: none; }
+.block-h a:hover, .link:hover { color: var(--text-primary); }
+.strip { display: flex; gap: 3px; height: 44px; }
+.strip > div { border-radius: 10px; background: var(--surface-2); display: flex; flex-direction: column; justify-content: center; padding: 0 10px; min-width: 0; overflow: hidden;
+  font-size: 12px; line-height: 1.25; white-space: nowrap; }
+.strip > div b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.strip > div span { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
+.strip .gap { border: 1px dashed var(--critical); color: var(--critical); }
+.strip-sub { font-size: 13px; color: var(--text-secondary); margin-top: 12px; }
+.latest .ev { grid-template-columns: 74px 1fr; }
+
+/* ---- secondary pages ---- */
+.page-head { padding: 28px 0 28px; }
+.grid { display: grid; gap: 16px; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 16px; }
+.row2 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); margin-bottom: 16px; }
+.row2.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 1100px) { .row2, .row2.even { grid-template-columns: 1fr; } .hero-row { grid-template-columns: 1fr; gap: 28px; } }
+@media (max-width: 720px) { .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hero-num { font-size: 56px; } }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; min-width: 0; margin-bottom: 16px; }
+.grid > .card { margin-bottom: 0; }
+.kpi .label { color: var(--text-secondary); font-size: 13px; }
+.kpi .value { font-size: 26px; font-weight: 500; letter-spacing: -0.02em; margin-top: 4px; }
+.kpi .sub { color: var(--text-secondary); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar { height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; margin-top: 10px; }
+.bar > i { display: block; height: 100%; background: var(--text-primary); border-radius: 2px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; }
+svg { display: block; width: 100%; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.axis line, .gridline { stroke: var(--grid); }
+.legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch-line { width: 16px; height: 2px; border-radius: 1px; display: inline-block; }
+#tip { position: fixed; pointer-events: none; z-index: 20; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; font-size: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.12);
+  display: none; max-width: 360px; }
+#tip b { font-weight: 600; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 400; color: var(--text-secondary); padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; font-size: 12px; }
+td { padding: 9px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+tr:hover td { background: var(--surface-2); }
+.mini { display: inline-block; width: 56px; height: 4px; border-radius: 2px; background: var(--surface-2); vertical-align: middle; overflow: hidden; }
+.mini > i { display: block; height: 100%; background: var(--text-primary); }
+.status { display: inline-flex; align-items: center; gap: 6px; }
+.events { max-height: 560px; overflow: auto; font-size: 13px; }
+.ev { display: grid; grid-template-columns: 74px 92px 1fr; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--grid); }
+.ev:last-child { border-bottom: 0; }
+.ev .k { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.controls { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+button { font: inherit; font-size: 13px; background: transparent; color: var(--text-primary); border: 1px solid var(--border);
+  border-radius: 999px; padding: 5px 14px; cursor: pointer; transition: background .12s; }
+button:hover { background: var(--hover); }
+button.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); font-weight: 500; }
+button.primary:hover { opacity: .86; background: var(--btn); }
+button.big { padding: 8px 18px; font-size: 14px; }
+button.danger { color: var(--critical); }
+button.btn-xs { font-size: 11px; padding: 1px 8px; border-radius: 999px; line-height: 18px; flex-shrink: 0; white-space: nowrap; }
+.wk-1 .g { white-space: nowrap; }
+.wk-1 .tag-h { font-size: 10px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
+.wk.excl { opacity: .45; }
+.impact td.up { color: var(--good); } .impact td.down { color: var(--critical); }
+button:disabled { opacity: .35; cursor: not-allowed; }
+.scroll { overflow-x: auto; }
+.lbl-in { fill: #fff; font-size: 11px; font-weight: 600; pointer-events: none; }
+.seg { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-2); min-width: 120px; gap: 2px; }
+.seg > i { display: block; height: 100%; }
+.big-toggle { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.big-toggle .state { font-size: 26px; font-weight: 500; letter-spacing: -0.02em; }
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 18px; }
+.form label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+.form input[type=number], .form input[type=text] { font: inherit; font-size: 14px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+.form input:focus { outline: none; border-color: var(--text-secondary); }
+.form label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; color: var(--text-primary); }
+.form label.check input { width: 16px; height: 16px; accent-color: var(--text-primary); }
+.verdict { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.verdict .v { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; }
+.verdict .v.go { color: var(--good-text); } .verdict .v.nogo { color: var(--critical); }
+ul.reasons { margin: 10px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+ul.reasons li.warn { color: var(--text-secondary); }
+.cfg-group { margin-top: 18px; } .cfg-group h3 { font-size: 13px; font-weight: 600; margin: 0 0 10px; }
+.cfg-group .hint { font-size: 12px; color: var(--text-secondary); margin: -6px 0 10px; }
+.form input.wide { min-width: 0; }
+.form label.check.small { font-size: 12px; color: var(--text-secondary); }
+.figs.cfg-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 6px 0 4px; }
+@media (max-width: 900px) { .figs.cfg-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.charts3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 1100px) { .charts3 { grid-template-columns: 1fr; } }
+.charts3 svg { width: 100%; height: 220px; display: block; }
+.ref { font-size: 12px; color: var(--text-secondary); }
+dl.kv dd small { color: var(--text-secondary); font-size: 11px; margin-left: 6px; white-space: nowrap; }
+#page-config dl.kv { grid-template-columns: minmax(150px, 38%) 1fr; }
+tr.chosen td { font-weight: 600; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; font-size: 13px; }
+dl.kv dt { color: var(--text-secondary); } dl.kv dd { margin: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips label { flex-direction: row; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-primary); cursor: pointer; font-size: 13px; }
+.note { padding: 12px 16px; border-radius: 12px; background: var(--surface-2); font-size: 13px; margin-bottom: 16px; }
+#toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--btn); color: var(--btn-ink); padding: 9px 18px;
+  border-radius: 999px; font-size: 13px; z-index: 30; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 80vw; }
+#toast.on { opacity: 1; }
+code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+
+#root.axiom-mode .swarm-only { display: none; }
+.ax-now { font-size: 13px; margin: 2px 0 10px; min-height: 18px; }
+.ax-now b { font-weight: 600; }
+.ax-st { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; font-size: 12px; color: var(--text-secondary); margin-bottom: 10px; }
+.ax-st b { display: block; font-size: 16px; font-weight: 500; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.ax-mbs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--grid); }
+.ax-mb { width: 10px; height: 10px; border-radius: 3px; border: 1.5px solid var(--grid); }
+.ax-mb.f { background: color-mix(in srgb, var(--s1) 45%, transparent); border-color: var(--s1); }
+.ax-mb.b { background: var(--s2); border-color: var(--s2); }
+.ax-mb.run { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+.ax-link { flex: none; width: 74px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 11px; color: var(--text-secondary); text-align: center; }
+.ax-link .ar { font-size: 15px; color: var(--text-primary); line-height: 1; }
+.ax-leg { display: inline-flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); }
+.ax-leg i { display: inline-block; width: 12px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.stage.live { border-color: var(--text-primary); box-shadow: 0 0 0 1px var(--text-primary); }
+.ownerbox { border-style: dashed; }
+/* ---- pipeline */
+.p-figs { padding: 4px 0 32px; border-bottom: 1px solid var(--border); grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .p-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.flow { display: flex; align-items: stretch; overflow-x: auto; padding-bottom: 6px; }
+.stage { flex: var(--u) 1 0; min-width: 190px; border: 1px solid var(--border); border-radius: 16px; padding: 16px 16px 10px; display: flex; flex-direction: column; }
+.stage.slow { border-color: var(--text-primary); }
+.stage-h { display: flex; align-items: baseline; gap: 8px; }
+.stage-h b { font-size: 15px; font-weight: 600; }
+.stage-h .tag { margin-left: auto; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--btn); color: var(--btn-ink); }
+.stage-r { font-size: 12px; color: var(--text-secondary); margin: 2px 0 12px; }
+.stage-ms { font-size: 22px; font-weight: 500; letter-spacing: -0.02em; margin-bottom: 10px; }
+.stage-ms small { font-size: 12px; color: var(--text-secondary); font-weight: 400; letter-spacing: 0; }
+.link-arrow { flex: none; width: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-secondary); font-size: 11px; gap: 2px; }
+.link-arrow .ar { font-size: 16px; line-height: 1; color: var(--text-primary); }
+.wk { border-top: 1px solid var(--grid); padding: 10px 0 8px; cursor: default; }
+.wk-1 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; font-size: 13px; min-width: 0; }
+.wk-1 .id { flex: 1 1 60px; min-width: 0; }
+.stage > * { min-width: 0; }
+.wk-1 .g { font-weight: 600; }
+.wk-1 .id { color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-1 .t { margin-left: auto; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wk-2 { display: grid; grid-template-columns: 34px 1fr 40px; gap: 6px; align-items: center; font-size: 11px; color: var(--text-secondary); margin-top: 6px; }
+.wk-2 .bar { margin: 0; height: 3px; }
+.wk-mb { display: flex; gap: 4px; min-height: 12px; margin-top: 7px; flex-wrap: wrap; }
+.mb { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--text-primary); }
+.mb.f { background: var(--text-primary); }
+.wk.loading { opacity: .5; }
+.wk .warn { color: var(--critical); }
+
+/* ---- narrow screens: sidebar becomes a drawer ---- */
+@media (max-width: 900px) {
+  #side { position: fixed; left: 0; top: 0; z-index: 40; box-shadow: 0 0 40px rgba(0,0,0,.18); transform: translateX(-105%); transition: transform .2s ease; width: 260px; }
+  .viz-root.drawer #side { transform: none; }
+  .viz-root.collapsed #side { width: 260px; padding: 18px 12px 14px; }
+  .topbar, .page { padding-left: 18px; padding-right: 18px; }
+}
+</style>
+</head>
+<body>
+<div class="viz-root" id="root">
+  <aside id="side">
+    <div class="brand"><span class="mark"></span>Axiom</div>
+    <div id="title">connecting…</div>
+    <nav class="side-nav">
+      <div class="sec">Axiom</div>
+      <a href="#config" data-page="config"><span class="ico">✓</span>Configuration<span class="badge" id="badge-cfg"></span></a>
+      <a href="#protocol" data-page="protocol"><span class="ico">⛨</span>Protocol<span class="badge" id="badge-proto"></span></a>
+      <a href="#axpipe" data-page="axpipe"><span class="ico">≡</span>Pipelines<span class="badge" id="badge-axpipe"></span></a>
+      <a href="#overview" data-page="overview" class="swarm-only"><span class="ico">◎</span>Overview</a>
+      <div class="sec swarm-only">Run (swarm)</div>
+      <a href="#training" data-page="training" class="swarm-only"><span class="ico">∿</span>Training</a>
+      <a href="#pipeline" data-page="pipeline" class="swarm-only"><span class="ico">≡</span>Pipeline</a>
+      <a href="#workers" data-page="workers" class="swarm-only"><span class="ico">▦</span>Workers<span class="badge" id="badge-workers"></span></a>
+      <a href="#activity" data-page="activity" class="swarm-only"><span class="ico">↻</span>Activity</a>
+      <div class="sec">Cluster</div>
+      <a href="#gpus" data-page="gpus"><span class="ico">◇</span>Free Compute<span class="badge" id="badge-free">–</span></a>
+      <div class="sec swarm-only">Operate (swarm)</div>
+      <a href="#control" data-page="control" class="swarm-only"><span class="ico">⏻</span>Control<span class="badge" id="badge-fetch">–</span></a>
+      <a href="#rotation" data-page="rotation" class="swarm-only"><span class="ico">⟳</span>Rotation<span class="badge" id="badge-rot"></span></a>
+    </nav>
+    <div class="side-foot"><span class="muted" id="keyinfo"></span><button id="theme" title="light / dark">◐</button></div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <button class="iconbtn" id="side-toggle" title="sidebar">☰</button>
+      <span class="ptitle" id="ptitle">Overview</span>
+      <span id="status">connecting…</span>
+    </div>
+
+    <!-- ===================== Protocol (Axiom): the owner and the leaders, live ===================== -->
+    <main class="page wide" id="page-protocol" hidden>
+      <div class="page-head"><h1>Protocol</h1><p class="lead">The owner draws a leader by trust weight for every step, checks its signed commitment, then decides at random whether to audit it. The leader recruits free workers into a pipeline and runs the step; the owner trains nothing. An audit is PoTS: the owner replays the step through the whole model on its own capacity and compares the head adapters. A rejected step is rolled back, and a leader is excluded at its K-th rejection.</p></div>
+      <section class="card">
+        <div class="verdict"><span class="v" id="pr-phase">–</span><span class="muted" id="pr-msg"></span></div>
+        <div class="muted" id="pr-now" style="margin-top:8px;font-size:13px"></div>
+        <div class="bar" style="margin-top:14px"><i id="pr-bar" style="width:0%"></i></div>
+        <section class="figs" id="pr-figs" style="margin-top:18px"></section>
+      </section>
+      <section class="grid row2 even">
+        <section class="card"><h2>Training loss <span class="muted">· per step; ✕ = rejected step</span></h2><svg id="pr-loss" height="220"></svg></section>
+        <section class="card"><h2>Audits <span class="muted">· PoTS distance of the step gradient (log scale), dashed = threshold</span></h2><div class="legend" id="pr-dist-leg"></div><svg id="pr-dist" height="200"></svg></section>
+      </section>
+      <section class="card scroll" style="margin-top:16px"><h2>Pipelines <span class="muted">· built by the leaders from the free workers; precision is committed and replayed</span></h2><table id="pr-routes"></table></section>
+      <section class="card scroll" style="margin-top:16px"><h2>Worker pool <span class="muted" id="pr-pool-sub"></span></h2><table id="pr-pool"></table></section>
+      <section class="grid row2 even" style="margin-top:16px">
+        <section class="card scroll"><h2>Trust graph <span class="muted">· weight W, ×(1−S) per rejection</span></h2><table id="pr-trust"></table></section>
+        <section class="card scroll"><h2>Calibration <span class="muted" id="pr-cal-sub"></span></h2><table id="pr-cal"></table></section>
+      </section>
+      <section class="card scroll" style="margin-top:16px"><h2>Ledger <span class="muted">· latest steps first</span></h2><table id="pr-ledger"></table></section>
+      <section class="card" style="margin-top:16px"><h2>Owner events</h2><div class="events" id="pr-events"></div></section>
+    </main>
+
+    <!-- ===================== Pipelines (Axiom): what the leaders recruited, live ===================== -->
+    <main class="page wide" id="page-axpipe" hidden>
+      <div class="page-head"><h1>Pipelines</h1><p class="lead">The owner knows only the leader it draws for the next step. That leader, at that moment, draws a random route from the registered workers that covers the whole model, loads it, receives θ<sub>t</sub> from the owner and runs the step. The owner's capacity only replays audited steps.</p></div>
+      <section class="card">
+        <div class="verdict"><span class="v" id="ap-what" style="font-size:22px">–</span><span class="muted" id="ap-sub"></span></div>
+        <div class="bar" style="margin-top:14px;height:8px;border-radius:4px"><i id="ap-bar" style="width:0%"></i></div>
+        <section class="figs" id="ap-figs" style="margin-top:18px"></section>
+      </section>
+      <section class="card" id="ap-inside"><h2>Inside the step <span class="muted" id="ap-in-sub"></span></h2>
+        <div class="ax-leg" style="margin:2px 0 14px"><span><i style="background:var(--s1)"></i>forward</span><span><i style="background:var(--s3)"></i>last stage: forward + loss + backward</span><span><i style="background:var(--s2)"></i>backward</span><span><i style="background:var(--s4)"></i>apply the update (clip + AdamW)</span><span>squares: one per micro-batch · <span class="ax-mb f" style="display:inline-block;vertical-align:middle"></span> forwarded · <span class="ax-mb b" style="display:inline-block;vertical-align:middle"></span> backward done · outline = computing on this stage now</span></div>
+        <div class="flow" id="ap-in-flow"></div>
+        <h2 style="margin-top:22px">Timeline <span class="muted">· every stage call of this step, seconds since the step started (hover for details)</span></h2>
+        <svg id="ap-gantt" height="200"></svg>
+      </section>
+      <div id="ap-pipes"></div>
+      <section class="card"><h2>Step durations <span class="muted">· seconds per step on the leaders' pipelines, ◆ = audited (includes the owner's replay)</span></h2><svg id="ap-dur" height="200"></svg></section>
+      <section class="card scroll"><h2>Worker pool <span class="muted" id="ap-pool-sub"></span></h2><table id="ap-pool"></table></section>
+    </main>
+
+    <!-- ===================== Configuration (Axiom): guarantee before training ===================== -->
+    <main class="page wide" id="page-config" hidden>
+      <div class="page-head"><h1>Configuration</h1><p class="lead">Before any training: the guarantee this setup gives against backdoors, from the theory of sparse audits (exclusion at the K-th rejection, PoTS oracle, cleaning steps). The math picks the audit rate v, the threshold K and the cleaning budget b of least cost for the owner; training may start only with a <b>GO</b>.</p></div>
+      <section class="card">
+        <div class="verdict"><span class="v" id="c-verdict">–</span><span class="muted" id="c-verdict-sub"></span></div>
+        <ul class="reasons" id="c-reasons"></ul>
+        <section class="figs cfg-figs" id="c-figs" style="margin-top:18px"></section>
+        <div class="controls" style="margin-top:16px"><button class="primary" id="c-save">Save configuration</button><button id="c-approve">Approve for training</button><span class="muted" id="c-saved" style="font-size:12px"></span></div>
+      </section>
+      <section class="grid row2 even">
+        <section class="card">
+          <h2>Inputs</h2>
+          <div class="cfg-group"><h3>Recipe (model owner)</h3>
+            <div class="form">
+              <label>Model folder<input type="text" id="c-model_dir" class="wide"></label>
+              <label>Data folder (prep_data.py output)<input type="text" id="c-data_dir" class="wide"></label>
+              <label>Hyperparameter file (JSON)<input type="text" id="c-hparams" class="wide"></label>
+              <label>U accepted updates ('auto' = rows × epochs / batch)<input type="text" id="c-U"></label>
+            </div></div>
+          <div class="cfg-group"><h3>Community</h3>
+            <div class="form">
+              <label>n trainers (leaders)<input type="number" id="c-n" min="2"></label>
+              <label>f malicious, upper bound<input type="number" id="c-f" min="0"></label>
+            </div></div>
+          <div class="cfg-group"><h3>Oracle: PoTS on the head</h3><p class="hint">ε = honest step rejected, δ = poisoned step rejected, κ = audit cost / training-step cost. ε and δ hold for the threshold next to them: changing it changes them. Measured by the calibration run (phase 4); paper values until then. Do not run across GPU types before ε is measured at this threshold.</p>
+            <div class="form">
+              <label>ε false positive<input type="text" id="c-eps"></label>
+              <label>δ true positive<input type="text" id="c-delta"></label>
+              <label>κ audit cost<input type="text" id="c-kappa"></label>
+              <label>PoTS threshold (relative distance of the step gradient)<input type="text" id="c-pots_threshold"></label>
+              <label class="check small"><input type="checkbox" id="c-cal-eps">ε measured</label>
+              <label class="check small"><input type="checkbox" id="c-cal-delta">δ measured</label>
+              <label class="check small"><input type="checkbox" id="c-cal-kappa">κ measured</label>
+            </div></div>
+          <div class="cfg-group"><h3>Backdoor response (Assumption 1)</h3><p class="hint">τ: accepted malicious updates before the backdoor works. π(N): honest updates that erase it after N malicious ones, as "N:π, N:π". Paper: Ministral LoRA on ToxiGen (τ = 12 conservative, 26 for Ministral alone).</p>
+            <div class="form">
+              <label>τ injection duration<input type="number" id="c-tau" min="1"></label>
+              <label>π(N) table (N:π, …)<input type="text" id="c-pi_table"></label>
+              <label>π bound for every N (empty = unknown)<input type="text" id="c-pi_max"></label>
+              <label class="check small"><input type="checkbox" id="c-cal-tau">τ measured on this task</label>
+              <label class="check small"><input type="checkbox" id="c-cal-pi">π measured on this task</label>
+            </div></div>
+          <div class="cfg-group"><h3>Target and policy</h3>
+            <div class="form">
+              <label>β risk target<input type="text" id="c-beta"></label>
+              <label>η honest exclusions tolerated (expected)<input type="text" id="c-eta"></label>
+              <label>v audit rate ('auto' = v*)<input type="text" id="c-v"></label>
+              <label>b cleaning steps ('auto' = math decides)<input type="text" id="c-b"></label>
+              <label>S weight penalty on rejection<input type="text" id="c-S"></label>
+              <label>Sr penalty on a reported incident<input type="text" id="c-Sr"></label>
+              <label class="check small"><input type="checkbox" id="c-require_worthwhile">Require cheaper than training locally</label>
+              <label class="check small"><input type="checkbox" id="c-require_calibrated">Require measured ε, δ, κ, τ, π</label>
+            </div></div>
+        </section>
+        <section>
+          <section class="card"><h2>Guarantee <span class="muted">· chosen policy</span></h2><dl class="kv" id="c-guar"></dl></section>
+          <section class="card"><h2>Recipe check</h2><dl class="kv" id="c-recipe"></dl></section>
+        </section>
+      </section>
+      <section class="card scroll"><h2>Options the math compared <span class="muted">· each cleaning budget b with its smallest admissible K</span></h2><table id="c-tried"></table></section>
+      <section class="charts3">
+        <section class="card"><h2>Owner cost vs U <span class="muted">· % of training locally</span></h2><svg id="c-ch-u"></svg></section>
+        <section class="card"><h2>Owner cost vs ε <span class="muted">· at this U</span></h2><svg id="c-ch-eps"></svg></section>
+        <section class="card"><h2>Minimum audit rate v* vs f</h2><svg id="c-ch-f"></svg></section>
+      </section>
+    </main>
+
+    <!-- ===================== Overview: only the work in progress ===================== -->
+    <main class="page" id="page-overview">
+      <section class="ov-head">
+        <div class="eyebrow" id="ov-run">&nbsp;</div>
+        <h1 id="ov-headline">Waiting for the coordinator…</h1>
+        <p class="lead" id="ov-sub">&nbsp;</p>
+        <div class="progress"><i id="ov-prog" style="width:0%"></i></div>
+      </section>
+      <section class="hero-row">
+        <div class="hero">
+          <div class="label">Train loss · last step</div>
+          <div class="hero-num" id="ov-loss">–</div>
+          <div class="sub" id="ov-loss-sub">&nbsp;</div>
+        </div>
+        <div class="figs" id="ov-figs"></div>
+      </section>
+      <section class="block">
+        <div class="block-h">Training loss <span class="muted" style="font-weight:400">· per micro-batch and per step</span> <a href="#training">Details →</a></div>
+        <div class="legend" id="loss-legend"></div>
+        <svg id="loss" height="300"></svg>
+      </section>
+      <section class="block">
+        <div class="block-h">Running on <a href="#pipeline">Pipeline →</a></div>
+        <div id="ov-strip"></div>
+      </section>
+      <section class="block">
+        <div class="block-h">Latest <a href="#activity">All activity →</a></div>
+        <div class="latest" id="ov-latest"></div>
+      </section>
+    </main>
+
+    <!-- ===================== Training ===================== -->
+    <main class="page" id="page-training" hidden>
+      <div class="page-head"><h1>Training</h1><p class="lead" id="meta">&nbsp;</p></div>
+      <section class="grid kpis" id="t-figs"></section>
+      <section class="card">
+        <h2>Training loss <span class="muted">· faint: each micro-batch as it finishes · points: each step's whole batch (all its micro-batches, weighted by loss tokens)</span></h2>
+        <div class="legend" id="loss-t-legend"></div>
+        <svg id="loss-t" height="340"></svg>
+      </section>
+      <section class="card">
+        <h2>Throughput <span class="muted">· tokens/s, 30 s window</span></h2>
+        <svg id="tput" height="150"></svg>
+      </section>
+    </main>
+
+    <!-- ===================== Pipeline ===================== -->
+    <main class="page wide" id="page-pipeline" hidden>
+      <div class="page-head"><h1>Pipeline</h1><p class="lead" id="p-sub">How the model is split right now: each stage holds a slice of the layers, its GPUs are replicas of that slice, micro-batches flow left to right and back.</p></div>
+      <section class="figs p-figs" id="p-figs"></section>
+      <section class="block">
+        <div class="block-h">Stages <span class="legend" id="gpu-legend" style="margin:0 0 0 auto"></span></div>
+        <div class="flow" id="p-flow"></div>
+      </section>
+      <section class="block">
+        <div class="block-h">Layer map <span class="muted" style="font-weight:400">· which stage holds each layer, and how many copies exist</span></div>
+        <div class="scroll"><svg id="pipe" height="96"></svg></div>
+      </section>
+      <section class="block">
+        <div class="block-h">Include / exclude by hand <span class="muted" style="font-weight:400">· training throughput in the minutes before vs after each change</span></div>
+        <div class="scroll"><table class="impact" id="p-impact"></table></div>
+      </section>
+      <section class="block" id="p-gone-wrap" hidden>
+        <div class="block-h">Other GPUs <span class="muted" style="font-weight:400">· spare copies, and workers that left this generation</span></div>
+        <div class="chips" id="p-gone"></div>
+      </section>
+    </main>
+
+    <!-- ===================== Workers ===================== -->
+    <main class="page wide" id="page-workers" hidden>
+      <div class="page-head"><h1>Workers</h1><p class="lead">Every GPU that has joined this run, current and past.</p></div>
+      <section class="card" style="max-width:640px"><h2>GPUs in the swarm</h2><div id="gpu-mix"></div></section>
+      <section class="card scroll"><table id="wtable"></table></section>
+    </main>
+
+    <!-- ===================== Activity ===================== -->
+    <main class="page" id="page-activity" hidden>
+      <div class="page-head"><h1>Activity</h1><p class="lead">Joins, departures, failures, checkpoints, evaluations and pipeline switches.</p></div>
+      <section class="card"><div class="events" id="events" style="max-height:none"></div></section>
+    </main>
+
+    <!-- ===================== Free Compute ===================== -->
+    <main class="page wide" id="page-gpus" hidden>
+      <div class="page-head"><h1>Free Compute</h1><p class="lead">The cluster right now: free GPUs and CPU nodes, your Slurm limits, and what the next harvest would take. <b>Include</b> puts a node into the running pipeline by hand (it is placed where it adds most); the throughput before and after is measured and shown on the Pipeline page.</p></div>
+      <section class="grid kpis" id="g-kpis"></section>
+      <div class="note" id="g-note" hidden></div>
+      <section class="grid row2">
+        <div class="card">
+          <h2>Free GPUs by type <span class="muted">· darker = usable by the swarm</span></h2>
+          <div id="g-types"></div>
+        </div>
+        <div class="card">
+          <h2>Your Slurm limits</h2>
+          <div id="g-limits"></div>
+          <h2 style="margin-top:20px">If you press "Harvest now"</h2>
+          <div id="g-plan"></div>
+        </div>
+      </section>
+      <section class="card scroll" style="margin-top:16px">
+        <h2>GPU nodes <span class="muted">· <i class="dot" style="background:var(--text-secondary)"></i> used by others · <i class="dot" style="background:var(--s1)"></i> this run · <i class="dot" style="background:var(--good)"></i> free</span>
+          <span class="muted" style="float:right" id="g-age"></span></h2>
+        <table id="g-nodes"></table>
+      </section>
+      <section class="card scroll" style="margin-top:16px">
+        <h2>CPU nodes usable by the pipeline <span class="muted">· CPU-only nodes with enough idle cores and RAM for one CPU worker</span></h2>
+        <table id="g-cpus"></table>
+      </section>
+    </main>
+
+    <!-- ===================== Control ===================== -->
+    <main class="page" id="page-control" hidden>
+      <div class="page-head"><h1>Control</h1><p class="lead">Fetch more nodes, set limits, release jobs.</p></div>
+      <div class="note" id="c-keynote" hidden></div>
+      <section class="card">
+        <div class="big-toggle">
+          <div style="margin-right:auto">
+            <div class="muted" style="font-size:13px">Fetching other nodes</div>
+            <div class="state" id="c-state">–</div>
+            <div class="muted" id="c-sub" style="font-size:13px"></div>
+          </div>
+          <button class="primary big" id="c-start">Start fetching</button>
+          <button class="big" id="c-stop">Stop fetching</button>
+          <button class="big" id="c-now">Harvest now</button>
+        </div>
+        <div class="muted" id="c-exec" style="font-size:12px;margin-top:14px"></div>
+      </section>
+      <section class="grid row2">
+        <div class="card">
+          <h2>Harvest settings</h2>
+          <div class="form" id="c-form">
+            <label>Check for free GPUs every (s)<input type="number" id="f-interval" min="30" step="30"></label>
+            <label>Max GPUs for this run (0 = all)<input type="number" id="f-max_gpus" min="0"></label>
+            <label>Max GPUs per node (0 = all)<input type="number" id="f-max_per_node" min="0"></label>
+            <label>Your max running jobs (0 = auto)<input type="number" id="f-max_jobs" min="0"></label>
+            <label>Worker job time limit<input type="text" id="f-time" placeholder="2-00:00:00"></label>
+            <label>Only partitions (comma, empty = all)<input type="text" id="f-partitions"></label>
+          </div>
+          <div style="margin:18px 0 8px" class="muted">Never take these GPU types</div>
+          <div class="chips" id="f-exclude"></div>
+          <div style="margin-top:18px" class="controls"><button class="primary" id="c-save">Save settings</button><span class="muted" id="c-saved"></span></div>
+        </div>
+        <div class="card">
+          <h2>Micro-batches in flight</h2>
+          <div class="controls" id="c-inflight"></div>
+          <h2 style="margin-top:22px">Job budget</h2>
+          <div id="c-budget"></div>
+        </div>
+      </section>
+      <section class="card scroll" style="margin-top:16px">
+        <h2>Slurm jobs of this run <span style="float:right"><button class="danger" id="c-cancelpend">Cancel pending worker jobs</button></span></h2>
+        <table id="c-jobs"></table>
+      </section>
+      <section class="card">
+        <h2>Control log</h2>
+        <div class="events" id="c-log"></div>
+      </section>
+    </main>
+
+    <!-- ===================== Rotation ===================== -->
+    <main class="page" id="page-rotation" hidden>
+      <div class="page-head"><h1>Rotation</h1><p class="lead">Every N training steps, move the training to a new pipeline built from whatever compute is free at that moment (strongest GPUs first, CPU nodes when GPUs run short), then release the old devices. If units lose every holder, a rescue pipeline takes them over.</p></div>
+      <section class="card">
+        <div class="muted" style="font-size:13px">Now</div>
+        <div class="big-toggle"><div class="state" id="r-state">–</div></div>
+        <div class="muted" id="r-sub" style="font-size:13px;margin-top:4px"></div>
+        <div class="form" style="margin-top:20px">
+          <label>Every N steps (0 = off)<input type="number" id="r-every" min="0"></label>
+          <label>Max units per GPU, one per generation ('auto' or e.g. 4,8,12)<input type="text" id="r-caps"></label>
+          <label>Switch even if slower (0 = always; 1.2 = only if at most 20% slower)<input type="number" id="r-slower" min="0" step="0.1"></label>
+          <label>Rescue after units are uncovered for (s, 0 = off)<input type="number" id="r-rescue" min="0"></label>
+          <label>Cancel a switch whose state copy would exceed (s, 0 = no limit)<input type="number" id="r-copymax" min="0"></label>
+          <label>Spread over more nodes if one node needs longer than (s)<input type="number" id="r-copytarget" min="0"></label>
+          <label>Min idle cores of a CPU node<input type="number" id="r-cpucores" min="1"></label>
+          <label class="check"><input type="checkbox" id="r-cpus">Use CPU nodes in the pipeline</label>
+        </div>
+        <div class="controls" style="margin-top:18px"><button class="primary" id="r-save">Save</button><button id="r-now">Switch to a new pipeline now</button></div>
+      </section>
+      <section class="card"><h2>Planning</h2><dl class="kv" id="r-plan"></dl></section>
+      <section class="card scroll"><h2>History</h2><table id="r-hist"></table></section>
+    </main>
+  </div>
+</div>
+<div id="tip"></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const NS = "http://www.w3.org/2000/svg";
+const css = (v) => getComputedStyle($("#root")).getPropertyValue(v).trim();
+const tip = $("#tip");
+
+// ---------- theme toggle (wins over OS setting both ways)
+$("#theme").onclick = () => {
+  const cur = document.documentElement.dataset.theme ||
+    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
+  localStorage.setItem("swarm-theme", document.documentElement.dataset.theme);
+  if (window.__last) render(window.__last);
+};
+if (localStorage.getItem("swarm-theme")) document.documentElement.dataset.theme = localStorage.getItem("swarm-theme");
+
+// ---------- formatting
+const fmt = {
+  n: (x, d = 0) => x == null || isNaN(x) ? "–" : Number(x).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d }),
+  si: (x) => { if (x == null) return "–"; const a = Math.abs(x);
+    return a >= 1e9 ? (x / 1e9).toFixed(2) + "B" : a >= 1e6 ? (x / 1e6).toFixed(2) + "M" : a >= 1e3 ? (x / 1e3).toFixed(1) + "k" : x.toFixed(0); },
+  bytes: (x) => { if (x == null) return "–"; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+    while (Math.abs(x) >= 1000 && i < u.length - 1) { x /= 1000; i++; } return x.toFixed(i ? 1 : 0) + " " + u[i]; },
+  dur: (s) => { if (s == null || !isFinite(s)) return "–"; s = Math.max(0, s);
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${Math.floor(s % 60)}s` : `${Math.floor(s)}s`; },
+  ms: (x) => x == null ? "–" : x >= 1000 ? (x / 1000).toFixed(2) + " s" : x.toFixed(0) + " ms",
+  time: (t) => new Date(t * 1000).toLocaleTimeString([], { hour12: false }),
+};
+
+// ---------- GPU classes -> fixed categorical slots (never cycled)
+const GPU_CLASSES = [
+  ["H200", /H200/i], ["H100", /H100/i], ["A100 80GB", /A100.*80/i], ["A100 40GB", /A100/i],
+  ["V100", /V100/i], ["Pascal (P100/P5000/P6000)", /P100|P5000|P6000|Quadro P/i], ["RTX", /RTX|Turing|Quadro RTX/i], ["CPU / other", /.*/],
+];
+function gpuClass(name) { for (let i = 0; i < GPU_CLASSES.length; i++) if (GPU_CLASSES[i][1].test(name || "")) return i; return 7; }
+const slot = (i) => css(`--s${i + 1}`);
+
+// ---------- status (icon + label, never colour alone)
+const STATUS = {
+  training: ["good", "●"], ready: ["good", "●"], loading: ["warning", "◌"], leaving: ["serious", "↘"],
+  waiting: ["warning", "◌"], banned: ["serious", "⊘"], dead: ["critical", "✕"], left: ["serious", "↘"],
+  finished: ["good", "✓"], starting: ["warning", "◌"], standby: ["warning", "◑"], retired: ["serious", "↘"],
+  rotate: ["good", "⟳"],
+};
+function statusHtml(key, label) {
+  const [c, icon] = STATUS[key] || ["warning", "•"];
+  return `<span class="status"><span style="color:var(--${c})">${icon}</span>${label || key}</span>`;
+}
+
+// ---------- svg helpers
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function clear(svg) { while (svg.firstChild) svg.removeChild(svg.firstChild); }
+function niceTicks(lo, hi, n = 5) {
+  if (!(hi > lo)) { hi = lo + 1; }
+  const step0 = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0);
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+function showTip(html, ev) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const r = tip.getBoundingClientRect();
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+
+// ---------- loss chart: loss of each training step (= one optimizer step over target_batch
+// sequences, token-weighted over its micro-batches) + eval points, x = training step
+function lossChart(s, svgSel = "#loss", legSel = "#loss-legend") {
+  const svg = $(svgSel); clear(svg);
+  const W = svg.clientWidth || 700, H = +svg.getAttribute("height") || 260, m = { l: 44, r: 84, t: 8, b: 26 };
+  const INK = css("--text-primary"), EV = css("--s1");
+  const tb = s.run.hparams.target_batch;
+  const st = s.steps || [];                                   // [t, step, rows, loss, tokens, mbs]
+  const ev = (s.eval || []).map((p) => [p[0], p[1] / tb, p[2]]);   // eval at its step
+  // every micro-batch, placed where it lands inside its step: rows done / batch = fractional step
+  const mb = (s.loss || []).filter((p) => p[2] != null && isFinite(p[2])).map((p) => [p[0], p[1] / tb, p[2]]);
+  const MB = css("--text-secondary");
+  $(legSel).innerHTML =
+    `<span><i class="swatch-line" style="background:${MB};opacity:.55;height:1px"></i>train · per micro-batch (${s.run.mb_seqs} sequences)</span>` +
+    `<span><i class="swatch-line" style="background:${INK}"></i><i class="dot" style="background:${INK};margin-left:-11px;width:6px;height:6px"></i>train · per step (${tb} sequences)</span>` +
+    `<span><i class="dot" style="background:${EV}"></i>eval · held-out</span>`;
+  if (!st.length && !ev.length && !mb.length) {
+    el("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, svg).textContent =
+      `waiting for the first training step (${tb} sequences)…`;
+    return;
+  }
+  const xs = st.map((p) => p[1]).concat(ev.map((p) => p[1]), mb.map((p) => p[1]));
+  // y range: steps and eval fully, micro-batches without their noisiest 1 % at each end
+  const ys = st.map((p) => p[3]).concat(ev.map((p) => p[2]));
+  const ms = mb.map((p) => p[2]).sort((a, b) => a - b);
+  if (ms.length) ys.push(ms[Math.floor((ms.length - 1) * 0.01)], ms[Math.floor((ms.length - 1) * 0.99)]);
+  const sorted = [...ys].sort((a, b) => a - b);
+  const x0 = 0, x1 = Math.max(1, ...xs);
+  let y0 = sorted[0], y1 = sorted[sorted.length - 1];
+  const pad = (y1 - y0) * 0.1 || 0.1; y0 = Math.max(0, y0 - pad); y1 = y1 + pad;
+  const X = (v) => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r);
+  const Y = (v) => m.t + (1 - (Math.min(Math.max(v, y0), y1) - y0) / (y1 - y0)) * (H - m.t - m.b);
+  for (const t of niceTicks(y0, y1, 4)) {
+    el("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: "gridline" }, svg);
+    el("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end" }, svg).textContent = t.toFixed(2);
+  }
+  for (const t of niceTicks(x0, x1, 6)) {
+    el("text", { x: X(t), y: H - 6, "text-anchor": "middle" }, svg).textContent = fmt.si(t);
+  }
+  el("text", { x: W - 4, y: H - 6, "text-anchor": "end", class: "muted" }, svg).textContent = "training step";
+  const path = (pts) => pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+  // pipeline switches (rotation) as faint vertical marks
+  for (const h of (s.rotation && s.rotation.hist) || []) {
+    if (h.step > x1) continue;
+    el("line", { x1: X(h.step), x2: X(h.step), y1: m.t, y2: H - m.b, stroke: css("--text-secondary"), "stroke-dasharray": "2 3", opacity: 0.45 }, svg);
+  }
+  if (mb.length) {
+    el("path", { d: path(mb.map((p) => [p[1], p[2]])), fill: "none", stroke: MB, "stroke-width": 1, opacity: 0.45, "stroke-linejoin": "round" }, svg);
+    const lm = mb[mb.length - 1];                                    // the micro-batch that just finished
+    el("circle", { cx: X(lm[1]), cy: Y(lm[2]), r: 3, fill: css("--surface-1"), stroke: MB, "stroke-width": 1.5 }, svg);
+  }
+  if (st.length) {
+    el("path", { d: path(st.map((p) => [p[1], p[3]])), fill: "none", stroke: INK, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    const r = st.length <= 150 ? 3 : st.length <= 600 ? 2 : 1.4;     // one point per step, always
+    for (const p of st) el("circle", { cx: X(p[1]), cy: Y(p[3]), r, fill: INK, stroke: css("--surface-1"), "stroke-width": st.length <= 150 ? 1.5 : 0 }, svg);
+    const last = st[st.length - 1];
+    el("text", { x: X(last[1]) + 6, y: Y(last[3]) + 4, style: `fill:${css("--text-primary")}` }, svg).textContent = `step ${last[1]}: ${last[3].toFixed(3)}`;
+    svg.__trainEnd = [X(last[1]), Y(last[3])];
+  }
+  if (ev.length) {
+    el("path", { d: path(ev.map((p) => [p[1], p[2]])), fill: "none", stroke: EV, "stroke-width": 1.5, "stroke-dasharray": "4 3" }, svg);
+    for (const p of ev) el("circle", { cx: X(p[1]), cy: Y(p[2]), r: 4.5, fill: EV, stroke: css("--surface-1"), "stroke-width": 2 }, svg);
+    const l = ev[ev.length - 1];
+    let lx = X(l[1]) + 6, ly = Y(l[2]) + 16, anchor = "start";
+    const te = svg.__trainEnd;
+    if (te && Math.abs(te[0] - X(l[1])) < 110 && Math.abs(te[1] - Y(l[2])) < 26) {   // would hit the train label
+      lx = X(l[1]) - 8; anchor = "end"; ly = Y(l[2]) + (Y(l[2]) >= te[1] ? 16 : -10);
+    }
+    el("text", { x: lx, y: ly, "text-anchor": anchor, "paint-order": "stroke", stroke: css("--surface-1"), "stroke-width": 4, "stroke-linejoin": "round",
+      style: `fill:${css("--text-primary")}` }, svg).textContent = `eval ${l[2].toFixed(3)}`;
+  }
+  // crosshair + tooltip
+  const cross = el("line", { y1: m.t, y2: H - m.b, stroke: css("--text-secondary"), "stroke-width": 1, opacity: 0 }, svg);
+  const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+  hit.addEventListener("mousemove", (evt) => {
+    const r = svg.getBoundingClientRect(); const xv = x0 + (evt.clientX - r.left - m.l) / (W - m.l - m.r) * (x1 - x0);
+    let i = -1, best = Infinity; st.forEach((p, k) => { const d = Math.abs(p[1] - xv); if (d < best) { best = d; i = k; } });
+    let j = -1, bj = Infinity; ev.forEach((p, k) => { const d = Math.abs(p[1] - xv); if (d < bj) { bj = d; j = k; } });
+    const xs_ = i >= 0 ? st[i][1] : xv;
+    cross.setAttribute("x1", X(xs_)); cross.setAttribute("x2", X(xs_)); cross.setAttribute("opacity", 0.5);
+    let h = "";
+    if (i >= 0) { const p = st[i];
+      const inStep = mb.filter((q) => q[1] > p[1] - 1 && q[1] <= p[1]).map((q) => q[2]);
+      h += `<b>step ${p[1]}</b> · ${fmt.time(p[0])}<br>train loss ${p[3].toFixed(4)} <span class="muted">(whole batch)</span><br>` +
+           (inStep.length ? `micro-batches ${Math.min(...inStep).toFixed(3)} – ${Math.max(...inStep).toFixed(3)}<br>` : "") +
+           `<span class="muted">${fmt.n(p[2])} sequences so far · ${fmt.n(p[4])} loss tokens in ${p[5]} micro-batches</span>`; }
+    const lm = mb[mb.length - 1];
+    if (lm && (!st.length || lm[1] > st[st.length - 1][1]) && xv > (st.length ? st[st.length - 1][1] : 0))
+      h += `${h ? "<br>" : ""}<b>step ${Math.floor(lm[1]) + 1} in progress</b> · ${(100 * (lm[1] % 1)).toFixed(0)}% of its batch<br>last micro-batch ${lm[2].toFixed(4)}`;
+    if (j >= 0 && bj < Math.max(1, (x1 - x0) / 40)) h += `<br>eval ${ev[j][2].toFixed(4)} <span class="muted">(step ${Math.round(ev[j][1])})</span>`;
+    showTip(h, evt);
+  });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("opacity", 0); hideTip(); });
+}
+
+// ---------- throughput (history kept by the coordinator: 30 s windows)
+function tputChart(s) {
+  const svg = $("#tput"); clear(svg);
+  const hist = (s.tput || []).slice();
+  const now = s.run.now;
+  const W = svg.clientWidth || 300, H = +svg.getAttribute("height") || 120, m = { l: 44, r: 8, t: 8, b: 18 };
+  if (hist.length < 2) { el("text", { x: m.l, y: H / 2 }, svg).textContent = "no throughput yet"; return; }
+  if (now - hist[hist.length - 1][0] > 15) hist.push([now, s.kpi.tok_s || 0]);
+  const ymax = Math.max(1, ...hist.map((p) => p[1])) * 1.15;
+  const t0 = hist[0][0], t1 = Math.max(t0 + 1, hist[hist.length - 1][0]);
+  const X = (t) => m.l + (t - t0) / (t1 - t0) * (W - m.l - m.r), Y = (v) => m.t + (1 - v / ymax) * (H - m.t - m.b);
+  for (const t of niceTicks(0, ymax, 3)) {
+    el("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), class: "gridline" }, svg);
+    el("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end" }, svg).textContent = fmt.si(t);
+  }
+  el("text", { x: m.l, y: H - 4 }, svg).textContent = `${fmt.time(t0)} → ${fmt.time(t1)}`;
+  const d = hist.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+  el("path", { d: d + `L${X(t1)},${Y(0)}L${X(t0)},${Y(0)}Z`, fill: css("--text-primary"), opacity: 0.06 }, svg);
+  el("path", { d, fill: "none", stroke: css("--text-primary"), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+  const cross = el("line", { y1: m.t, y2: H - m.b, stroke: css("--text-secondary"), opacity: 0 }, svg);
+  hit.addEventListener("mousemove", (evt) => {
+    const r = svg.getBoundingClientRect(); const tv = t0 + (evt.clientX - r.left - m.l) / (W - m.l - m.r) * (t1 - t0);
+    let b = hist[0]; for (const p of hist) if (Math.abs(p[0] - tv) < Math.abs(b[0] - tv)) b = p;
+    cross.setAttribute("x1", X(b[0])); cross.setAttribute("x2", X(b[0])); cross.setAttribute("opacity", 0.5);
+    showTip(`<b>${fmt.n(b[1])} tokens/s</b><br>${fmt.time(b[0])}`, evt);
+  });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("opacity", 0); hideTip(); });
+}
+
+// text ink that stays readable on a given fill (relative luminance)
+function inkOn(hex) {
+  const v = hex.replace("#", ""); const c = [0, 2, 4].map((i) => parseInt(v.substr(i, 2), 16) / 255)
+    .map((x) => x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.35 ? "#191919" : "#ffffff";
+}
+
+// ---------- pipeline map
+// Stages = distinct unit spans of the live workers (replicas share a span), ordered along the model.
+function pipeStages(s) {
+  const live = s.workers.filter((w) => w.status === "ready" || w.status === "loading");
+  // chain the stages like the router does: from unit i, the stage ends at the furthest end among
+  // workers covering i; every worker holding the whole stage can serve it (a worker may compute
+  // only part of its span, so overlapping spans are replicas of a stage, not extra stages)
+  const U = s.run.n_units, st = [];
+  let i = 0;
+  while (i < U) {
+    const cov = live.filter((w) => w.start <= i && i < w.end);
+    if (!cov.length) { let j = i; while (j < U && !live.some((w) => w.start <= j && j < w.end)) j++; st.push({ a: i, b: j, ws: [], gap: true }); i = j; continue; }
+    const b = Math.max(...cov.map((w) => w.end));
+    const ws = live.filter((w) => w.start <= i && w.end >= b);
+    st.push({ a: i, b, ws: ws.length ? ws : cov }); i = b;
+  }
+  const here = {};
+  for (const mb of s.inflight || []) { const seg = mb.route[mb.seg]; if (seg) here[seg[0]] = (here[seg[0]] || 0) + 1; }
+  const busyOf = (w) => Math.max(0, Math.min(1, (w.util != null ? w.util / 100 : w.busy) || 0));
+  for (const g of st) {
+    // a stage is as loaded as its busiest GPU (the router may leave a replica idle)
+    const top = g.ws.filter((w) => w.status === "ready").sort((x, y) => busyOf(y) - busyOf(x))[0];
+    g.load = top ? busyOf(top) : null;
+    g.ms = top && (top.fwd_ms || top.bwd_ms) ? (top.fwd_ms || 0) + (top.bwd_ms || 0) : null;
+    g.mbs = g.ws.reduce((n, w) => n + (here[w.wid] || 0), 0);
+  }
+  const used = new Set(st.flatMap((g) => g.ws.map((w) => w.wid)));
+  const spare = live.filter((w) => !used.has(w.wid));
+  const known = st.filter((g) => g.load != null);
+  const slow = known.length > 1 && Math.max(...known.map((g) => g.load)) > 0.05
+    ? known.reduce((x, y) => (y.load + 1e-3 * y.mbs > x.load + 1e-3 * x.mbs ? y : x)) : null;
+  return { live, st, slow, spare };
+}
+function pipeChart(s) {
+  impactTable(s);
+  const { live, st, slow, spare } = pipeStages(s), U = s.run.n_units, units = s.units;
+  const uname = (u) => (units[u] || {}).name || u;
+  const onW = {};
+  for (const mb of s.inflight) { const seg = mb.route[mb.seg]; if (seg) (onW[seg[0]] ||= []).push(mb); }
+  // ---- figures
+  const fig = (label, value, sub) => `<div class="fig"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  const reps = st.length ? Math.max(...st.map((g) => g.ws.length)) : 0;
+  const nst = st.filter((g) => !g.gap).length;
+  const uncovered = units.filter((u) => !u.holders.length).length;
+  $("#p-figs").innerHTML =
+    fig("Stages", nst || "–", s.rotation ? `generation ${s.rotation.gen}` : "&nbsp;") +
+    fig("Devices", live.length, reps > 1 ? `up to ${reps} replicas per stage` : "one per stage") +
+    fig("In flight", `${s.kpi.inflight} <small>/ ${s.kpi.inflight_limit}</small>`, "micro-batches") +
+    fig("Bottleneck", slow ? `Stage ${st.filter((x) => !x.gap).indexOf(slow) + 1}` : "–", slow ? `${(100 * slow.load).toFixed(0)}% busy · ${slow.mbs} micro-batch${slow.mbs === 1 ? "" : "es"} there` : "no stage is busy yet") +
+    fig("Coverage", uncovered ? `<span class="warn" style="color:var(--critical)">✕ ${uncovered}</span>` : "✓ all", uncovered ? `of ${U} units uncovered` : `${U} units held`);
+  // ---- stage flow
+  const flow = [];
+  st.forEach((g, i) => {
+    if (i) {
+      const hand = (s.inflight || []).filter((mb) => { const seg = mb.route[mb.seg]; return seg && seg[1] === g.a; }).length;
+      flow.push(`<div class="link-arrow"><span class="ar">→</span>${hand ? `<span>${hand}</span>` : ""}</div>`);
+    }
+    const rows = g.ws.map((w) => {
+      const c = slot(gpuClass(w.gpu)), mbs = onW[w.wid] || [];
+      const busy = Math.max(0, Math.min(1, (w.util != null ? w.util / 100 : w.busy) || 0));
+      const mem = w.mem ? Math.min(1, (w.mem_peak || 0) / w.mem) : 0;
+      const banned = w.banned > 0;
+      return `<div class="wk${w.status === "loading" ? " loading" : ""}${w.excluded ? " excl" : ""}" data-wid="${esc(w.wid)}">
+        <div class="wk-1"><i class="dot" style="background:${c}"></i><span class="g">${esc(shortGpu(w.gpu))}</span>${w.manual ? `<span class="tag-h">by hand</span>` : ""}
+          <span class="id" title="${esc(w.wid)} · ${esc(w.host || "")} · units ${w.start}–${w.end - 1}">${esc(w.wid)} · ${esc(w.host || "")}${w.start < g.a || w.end > g.b ? ` · also holds ${esc(uname(w.start))}–${esc(uname(w.end - 1))}` : ""}</span>
+          <span class="t">${w.excluded ? "leaving…" : w.status === "loading" ? "loading…" : banned ? `<span class="warn">✕ banned ${w.banned.toFixed(0)}s</span>` : `${fmt.ms(w.fwd_ms)} · ${fmt.ms(w.bwd_ms)}`}</span>
+          ${exclBtn(w)}</div>
+        <div class="wk-2"><span>busy</span><span class="bar"><i style="width:${(100 * busy).toFixed(0)}%"></i></span><span class="num">${(100 * busy).toFixed(0)}%</span></div>
+        ${w.mem && w.mem_peak ? `<div class="wk-2"><span>mem</span><span class="bar"><i style="width:${(100 * mem).toFixed(0)}%;background:var(--text-secondary)"></i></span><span class="num">${(100 * mem).toFixed(0)}%</span></div>` : ""}
+        <div class="wk-mb">${mbs.slice(0, 16).map((mb) => `<i class="mb${mb.phase === "fwd" ? " f" : ""}" data-mb="${mb.mb}"></i>`).join("")}${mbs.length > 16 ? `<span class="muted" style="font-size:11px">+${mbs.length - 16}</span>` : ""}</div>
+      </div>`;
+    }).join("");
+    if (g.gap) {
+      flow.push(`<div class="stage" style="--u:${g.b - g.a};border:1px dashed var(--critical)"><div class="stage-h"><b style="color:var(--critical)">✕ Uncovered</b></div>
+        <div class="stage-r">${esc(uname(g.a))} – ${esc(uname(g.b - 1))} · no GPU holds these layers; training waits for a worker</div></div>`);
+      return;
+    }
+    flow.push(`<div class="stage${g === slow ? " slow" : ""}" style="--u:${g.b - g.a}">
+      <div class="stage-h"><b>Stage ${st.filter((x) => !x.gap).indexOf(g) + 1}</b>${g === slow ? `<span class="tag">bottleneck</span>` : ""}</div>
+      <div class="stage-r">${esc(uname(g.a))} – ${esc(uname(g.b - 1))} · ${g.b - g.a} unit${g.b - g.a === 1 ? "" : "s"}</div>
+      <div class="stage-ms">${g.load == null ? "–" : (100 * g.load).toFixed(0) + "%"} <small>busy · ${g.mbs} micro-batch${g.mbs === 1 ? "" : "es"}${g.ws.length > 1 ? ` · ${g.ws.length} replicas` : ""}</small></div>
+      ${rows}</div>`);
+  });
+  $("#p-flow").innerHTML = flow.join("") || `<span class="muted">No worker yet. Submit worker jobs (Control → Harvest now, or scout.py) and they appear here.</span>`;
+  const byWid = Object.fromEntries(s.workers.map((w) => [w.wid, w]));
+  const byMb = Object.fromEntries(s.inflight.map((mb) => [mb.mb, mb]));
+  $("#p-flow").querySelectorAll(".wk").forEach((d) => {
+    d.onmousemove = (e) => {
+      const mbEl = e.target.closest(".mb"), mb = mbEl && byMb[mbEl.dataset.mb];
+      showTip(mb ? `<b>micro-batch ${mb.mb}</b> · ${mb.phase === "fwd" ? "forward ●" : "backward ○"} · ${fmt.dur(mb.age)}<br>route: ` +
+        mb.route.map(([w, a, b], i) => `${i === mb.seg ? "<b>" : ""}${w}[${a},${b})${i === mb.seg ? "</b>" : ""}`).join(" → ")
+        : workerTip(byWid[d.dataset.wid], s), e);
+    };
+    d.onmouseleave = hideTip;
+  });
+  // ---- layer map: stage brackets on top, one cell per unit (darker = more copies)
+  const svg = $("#pipe"); clear(svg);
+  const m = { l: 4, r: 4 }, W = Math.max(svg.parentElement.clientWidth, U * 14), cw = (W - m.l - m.r) / U, X = (u) => m.l + u * cw;
+  svg.style.minWidth = W + "px";
+  st.filter((g) => !g.gap).forEach((g, i) => {
+    el("rect", { x: X(g.a) + 1, y: 4, width: (g.b - g.a) * cw - 2, height: 3, rx: 1.5, fill: g === slow ? css("--text-primary") : css("--axis") }, svg);
+    if ((g.b - g.a) * cw > 24) el("text", { x: X(g.a) + 2, y: 22, style: `fill:${css("--text-primary")};font-weight:600` }, svg).textContent = `S${i + 1}`;
+  });
+  const maxH = Math.max(1, ...units.map((u) => u.holders.length));
+  units.forEach((u) => {
+    const k = u.holders.length, step = k ? Math.min(4, 1 + Math.floor(((k - 1) / maxH) * 4)) : 0;
+    el("rect", { x: X(u.u) + 1, y: 30, width: cw - 2, height: 30, rx: 4, fill: k ? css(`--seq-${step}`) : "none",
+      stroke: k ? "none" : css("--critical"), "stroke-dasharray": k ? "" : "3 2" }, svg);
+    if (cw > 14) el("text", { x: X(u.u) + cw / 2, y: 49, "text-anchor": "middle",
+      style: `fill:${k ? inkOn(css(`--seq-${step}`)) : css("--critical")};font-size:10px` }, svg).textContent = k ? k : "✕";
+    const lbl = u.u === 0 ? "emb" : u.u === U - 1 ? "head" : (u.u - 1) % 4 === 0 ? `L${u.u - 1}` : "";
+    if (lbl) el("text", { x: X(u.u) + 1, y: 76, style: "font-size:10px" }, svg).textContent = lbl;
+    const hit = el("rect", { x: X(u.u), y: 0, width: cw, height: 90, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (evt) => showTip(
+      `<b>unit ${u.u} · ${u.name}</b> <span class="muted">(compute ×${u.w8})</span><br>` +
+      (k ? `${k} cop${k === 1 ? "y" : "ies"}: ${u.holders.join(", ")}` : `<span style="color:var(--critical)">✕ uncovered</span> - training waits for a worker`) +
+      `<br>checkpoint: ${u.ckpt_steps == null ? "none yet (base weights)" : `step ${u.ckpt_steps}, ${fmt.dur(u.ckpt_age)} ago`}`, evt));
+    hit.addEventListener("mouseleave", hideTip);
+  });
+  // ---- workers that dropped out of the current generation
+  const gen = s.rotation ? s.rotation.gen : 0;
+  const gone = s.workers.filter((w) => (w.status === "dead" || w.status === "left") && (w.gen ?? 0) === gen);
+  $("#p-gone-wrap").hidden = !gone.length && !spare.length;
+  $("#p-gone").innerHTML = spare.map((w) => `<span class="pill"><i class="dot" style="background:${slot(gpuClass(w.gpu))}"></i>${esc(w.wid)} · ${esc(shortGpu(w.gpu))} · holds ${esc(uname(w.start))}–${esc(uname(w.end - 1))} · not on the main chain ${exclBtn(w)}</span>`).join("") + gone.map((w) => `<span class="pill">${statusHtml(w.status, "")}${esc(w.wid)} · ${esc(shortGpu(w.gpu))} · units ${w.start}–${w.end - 1}</span>`).join("");
+}
+function workerTip(w, s) {
+  const st = w.status === "ready" ? (w.banned > 0 ? "banned" : "ready") : w.status;
+  return `<b>${w.wid}</b> · ${w.gpu} · ${w.host} ${w.partition ? "(" + w.partition + ")" : ""} ${w.job ? "job " + w.job : ""}<br>` +
+    `${statusHtml(st, st + (w.banned > 0 ? ` ${w.banned.toFixed(0)}s` : ""))} · units [${w.start}, ${w.end}) = ${s.units[w.start].name}…${s.units[w.end - 1].name}<br>` +
+    `fwd ${fmt.ms(w.fwd_ms)} · bwd ${fmt.ms(w.bwd_ms)} · in flight ${w.inflight} · queue ${w.queue}<br>` +
+    `GPU ${w.util != null ? w.util + "%" : (100 * (w.busy || 0)).toFixed(0) + "% busy"} · mem ${fmt.bytes(w.mem_peak)} / ${fmt.bytes(w.mem)}` +
+    `${w.power ? ` · ${w.power.toFixed(0)} W` : ""}${w.temp ? ` · ${w.temp}°C` : ""}<br>` +
+    `optimizer steps ${w.steps_min}${w.steps_max !== w.steps_min ? "–" + w.steps_max : ""} · staleness ${w.stale != null ? w.stale.toFixed(2) : "–"} (max ${w.stale_max ?? "–"})<br>` +
+    `net in ${fmt.bytes(w.rate_in)}/s · out ${fmt.bytes(w.rate_out)}/s · ${fmt.n(w.done_mb)} micro-batches · avg rounds ${w.avg_rounds ?? 0}`;
+}
+
+// ---------- Overview: only what shows the work in progress
+function runState(s) {
+  const st = s.run.status;
+  if (st.startsWith("waiting (all") && (s.kpi.inflight > 0)) return "training";   // saturated, not idle
+  return st.startsWith("training") ? "training" : st.startsWith("waiting") ? "waiting" : st.startsWith("finished") ? "finished"
+    : st.startsWith("switching") ? "rotate" : "starting";
+}
+function overview(s) {
+  const p = s.progress, k = s.kpi, r = s.rotation, st = s.steps || [], tb = s.run.hparams.target_batch;
+  const total = Math.max(1, Math.ceil(p.rows_total / tb)), step = Math.floor(p.rows_done / tb);
+  const state = runState(s);
+  $("#ov-run").textContent = `${s.run.model} · ${s.run.name}`;
+  $("#ov-headline").textContent = state === "finished" ? `Finished · ${fmt.n(step)} steps`
+    : state === "waiting" ? `Waiting · step ${fmt.n(step)} of ${fmt.n(total)}`
+    : state === "rotate" ? `Switching pipeline · step ${fmt.n(step)} of ${fmt.n(total)}`
+    : `Training · step ${fmt.n(step)} of ${fmt.n(total)}`;
+  $("#ov-sub").innerHTML = `${(100 * p.frac).toFixed(1)}% · ${state === "finished" ? "done" : "ETA " + fmt.dur(p.eta_s)} · epoch ${p.epoch}` +
+    (state === "training" ? "" : ` · ${statusHtml(state, esc(s.run.status))}`);
+  $("#ov-prog").style.width = `${(100 * p.frac).toFixed(2)}%`;
+  // hero: last step loss, change vs the 10 steps before
+  const last = st[st.length - 1];
+  $("#ov-loss").textContent = last ? last[3].toFixed(3) : "–";
+  const mean = (a) => a.length ? a.reduce((x, q) => x + q[3], 0) / a.length : null;
+  const now10 = mean(st.slice(-10)), prev10 = mean(st.slice(-20, -10));
+  if (last && prev10 != null) {
+    const d = now10 - prev10;
+    $("#ov-loss-sub").innerHTML = `step ${last[1]} · <span class="${d < 0 ? "delta-good" : ""}">${d < 0 ? "↓" : "↑"} ${Math.abs(d).toFixed(3)}</span> mean of last 10 steps vs the 10 before`;
+  } else {
+    $("#ov-loss-sub").textContent = last ? `step ${last[1]} · batch of ${tb} sequences` : `first step after ${tb} sequences`;
+  }
+  const live = s.workers.filter((w) => w.status === "ready" || w.status === "loading");
+  const fig = (label, value, sub) => `<div class="fig"><div class="label">${label}</div><div class="value">${value}</div><div class="sub" title="${String(sub || "").replace(/<[^>]*>/g, "").replace(/"/g, "&quot;")}">${sub || "&nbsp;"}</div></div>`;
+  $("#ov-figs").innerHTML =
+    fig("Eval loss", k.eval == null ? "–" : k.eval.toFixed(3), (s.eval || []).length > 1 ? `from ${s.eval[0][2].toFixed(3)}` : "held-out split") +
+    fig("Throughput", `${fmt.si(k.tok_s)} <small>tok/s</small>`, `${fmt.si(p.tokens)} tokens trained`) +
+    fig("Devices", `${live.length}`, r && r.stages ? `${r.stages} pipeline stage${r.stages === 1 ? "" : "s"}` : "&nbsp;") +
+    (r && r.every ? fig("Generation", `${r.gen}`, rotationLine(r)) : fig("Uptime", fmt.dur(s.run.now - s.run.t0), `coordinator ${esc(s.run.coord)}`));
+  // running on: the pipeline as one strip (fewest workers chaining unit 0 .. U)
+  const U = s.run.n_units, segs = [];
+  let i = 0;
+  while (i < U) {
+    const cov = live.filter((w) => w.start <= i && i < w.end);
+    if (!cov.length) { let j = i; while (j < U && !live.some((w) => w.start <= j && j < w.end)) j++; segs.push({ a: i, b: j, gap: true }); i = j; continue; }
+    const b = Math.max(...cov.map((w) => w.end));
+    const ws = live.filter((w) => w.start <= i && w.end >= b);
+    segs.push({ a: i, b, ws: ws.length ? ws : cov }); i = b;
+  }
+  const uname = (u) => (s.units[u] || {}).name || u;
+  $("#ov-strip").innerHTML = live.length ? `<div class="strip">` + segs.map((g) => {
+    const flex = `flex:${g.b - g.a}`;
+    if (g.gap) return `<div class="gap" style="${flex}"><b>✕ uncovered</b><span>${uname(g.a)}–${uname(g.b - 1)}</span></div>`;
+    const kinds = {}; for (const w of g.ws) { const n = shortGpu(w.gpu); kinds[n] = kinds[n] || { q: 0, c: slot(gpuClass(w.gpu)) }; kinds[n].q++; }
+    return `<div style="${flex}" title="${g.ws.map((w) => w.wid).join(", ")}">` +
+      `<b>${Object.entries(kinds).map(([n, k]) => `<i class="dot" style="background:${k.c};margin-right:5px"></i>${k.q > 1 ? k.q + "× " : ""}${esc(n)}`).join("  ")}</b>` +
+      `<span>${uname(g.a)} – ${uname(g.b - 1)}</span></div>`;
+  }).join("") + `</div><div class="strip-sub">${live.length} GPU${live.length === 1 ? "" : "s"} · ${segs.filter((g) => !g.gap).length} stage${segs.length === 1 ? "" : "s"}` +
+    `${r ? ` · generation ${r.gen}` : ""} · ${k.inflight} micro-batch${k.inflight === 1 ? "" : "es"} in flight</div>`
+    : `<span class="muted">No worker yet. Submit worker jobs (Control → Harvest now, or scout.py) and they appear here.</span>`;
+  // latest: three events
+  $("#ov-latest").innerHTML = (s.events || []).slice(-3).reverse().map((e) =>
+    `<div class="ev"><span class="k">${fmt.time(e.t)}</span><span>${esc(e.msg)}</span></div>`).join("") || `<span class="muted">nothing yet</span>`;
+}
+function trainingFigs(s) {
+  const p = s.progress, k = s.kpi;
+  const tile = (label, value, sub) => `<div class="card kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  $("#t-figs").innerHTML =
+    stepTile(s) +
+    tile("Eval loss", k.eval == null ? "–" : k.eval.toFixed(3), (s.eval || []).length > 1 ? `first ${s.eval[0][2].toFixed(3)}` : "held-out split") +
+    tile("Sequences", fmt.n(p.rows_done), `of ${fmt.n(p.rows_total)} · epoch ${p.epoch}`) +
+    tile("Tokens", fmt.si(p.tokens), `${fmt.si(p.loss_tokens)} with loss`) +
+    tile("On the wire", fmt.bytes(k.bytes_sent + k.bytes_recv), `↑ ${fmt.bytes(k.bytes_sent)} · ↓ ${fmt.bytes(k.bytes_recv)}`) +
+    tile("Re-queued", fmt.n(k.dropped), "micro-batches after a failure");
+}
+
+function stepTile(s) {
+  const st = s.steps || [], last = st[st.length - 1];
+  const recent = st.slice(-10), mean = recent.length ? recent.reduce((a, p) => a + p[3], 0) / recent.length : null;
+  return `<div class="card kpi"><div class="label">Train loss · last step</div><div class="value">${last ? last[3].toFixed(3) : "–"}` +
+    `<span class="muted" style="font-size:14px">${last ? " · step " + last[1] : ""}</span></div>` +
+    `<div class="sub">${mean != null ? `mean of last ${recent.length} steps ${mean.toFixed(3)}` : `batch of ${s.run.hparams.target_batch} sequences`} · epoch ${s.progress.epoch}</div></div>`;
+}
+function soleUnits(w) {        // units no other active, non-excluded worker holds
+  const S = window.LAST_STATE; if (!S || !S.units) return [];
+  const act = new Set((S.workers || []).filter((x) => ["ready", "loading"].includes(x.status) && !x.excluded).map((x) => x.wid));
+  return S.units.filter((u) => u.u >= w.start && u.u < w.end && !(u.holders || []).some((h) => h !== w.wid && act.has(h))).map((u) => u.name);
+}
+function exclBtn(w) {
+  if (!["ready", "loading"].includes(w.status) || w.excluded) return "";
+  const sole = soleUnits(w);
+  const title = sole.length ? `only copy of ${sole.length > 3 ? sole.slice(0, 3).join(", ") + "…" : sole.join(", ")}: excluding it would stop training. Include a device first.`
+                            : "take this worker out of the pipeline (it finishes its micro-batches, then leaves)";
+  return `<button class="btn-xs danger" data-excl="${esc(w.wid)}" data-gpu="${esc(shortGpu(w.gpu))}" ${KEY && !sole.length ? "" : "disabled"} title="${esc(title)}">Exclude</button>`;
+}
+function impactTable(s) {
+  const im = s.impacts || { done: [], pending: [] };
+  const rows = im.pending.map((m) => `<tr><td>${fmt.time(m.t)}</td><td>${esc(m.what)}</td><td class="num">${fmt.n(m.before)} tok/s</td>
+      <td class="num muted">measuring… ${fmt.dur(m.left_s)}</td><td></td></tr>`).concat(im.done.slice().reverse().map((m) => {
+      const d = m.delta_pct;
+      return `<tr><td>${fmt.time(m.t)}</td><td>${esc(m.what)}</td><td class="num">${fmt.n(m.before)} tok/s</td><td class="num">${fmt.n(m.after)} tok/s</td>
+      <td class="num ${d == null ? "" : d >= 2 ? "up" : d <= -2 ? "down" : ""}"><b>${d == null ? "–" : Math.abs(d) < 0.5 ? "0%" : (d > 0 ? "+" : "") + d.toFixed(0) + "%"}</b></td></tr>`; }));
+  $("#p-impact").innerHTML = rows.length ? `<tr><th>when</th><th>change</th><th class="num">before</th><th class="num">after</th><th class="num">change</th></tr>` + rows.join("")
+    : `<tr><td class="muted">Nothing yet. Use <b>Include</b> on the Free Compute page or <b>Exclude</b> on a worker above; the effect on throughput appears here (a CPU node that helps raises it, one that slows the pipeline lowers it).</td></tr>`;
+}
+document.addEventListener("click", async (e) => {
+  const ex = e.target.closest("[data-excl]"), inc = e.target.closest("[data-inc]");
+  if (ex) {
+    const wid = ex.dataset.excl;
+    if (!confirm(`Exclude ${wid} (${ex.dataset.gpu}) from the pipeline?\n\nIt gets no new micro-batch, finishes the ones it has, saves the units only it holds, then leaves. If it was the only holder of some layers, a rescue takes them over after the rescue delay. The throughput before/after is measured.`)) return;
+    try { await post("api/control/exclude", { wid }); flash(`exclude ${wid} requested (applied within ~1 s)`); ex.disabled = true; } catch (err) { flash("refused: " + err.message); }
+  } else if (inc) {
+    const node = inc.dataset.inc, kind = inc.dataset.kind;
+    let k = 1;
+    if (kind === "gpu") {
+      const max = +inc.dataset.max || 1;
+      const a = max > 1 ? prompt(`Include how many ${inc.dataset.gpu} GPUs of ${node}? (1-${max}, one Slurm job)`, String(max)) : "1";
+      if (a == null) return;
+      k = Math.max(1, Math.min(max, parseInt(a, 10) || 1));
+    } else if (!confirm(`Include CPU node ${node} (${inc.dataset.cores} cores) in the running pipeline?\n\nIt is placed where its compute adds most, with few enough layers to keep each micro-batch within the time limit. The throughput before/after is measured once it is ready.`)) return;
+    try { await post("api/control/include", { node, kind, k }); flash(`include ${node} requested: the job is submitted within a few seconds`); inc.disabled = true; } catch (err) { flash("refused: " + err.message); }
+  }
+});
+function rotationLine(r) {
+  if (!r) return "";
+  if (r.state === "provisioning") return `building generation ${r.target} on new devices (${fmt.dur(r.since)}) - training goes on`;
+  if (r.state === "draining") return `finishing step ${Math.round(r.barrier / s_tb())} then switching to generation ${r.target}`;
+  if (r.state === "handover") return `copying the training state to generation ${r.target}…`;
+  if (!r.every) return "rotation off";
+  return `next check for free compute at step ${r.next_check}`;
+}
+function s_tb() { return (window.__last && window.__last.run.hparams.target_batch) || 1; }
+// ---------- GPU mix (bars by class; colour = identity, label carries it too)
+function gpuMix(s) {
+  const counts = {};
+  for (const w of s.workers) if (w.status === "ready" || w.status === "loading") {
+    const c = gpuClass(w.gpu); counts[c] = (counts[c] || 0) + 1;
+  }
+  const max = Math.max(1, ...Object.values(counts));
+  const rows = Object.keys(counts).map(Number).sort((a, b) => a - b).map((c) =>
+    `<div style="display:grid;grid-template-columns:150px 1fr 28px;gap:8px;align-items:center;margin:4px 0">` +
+    `<span class="muted">${GPU_CLASSES[c][0]}</span><span class="bar" style="margin:0"><i style="width:${100 * counts[c] / max}%;background:${slot(c)}"></i></span>` +
+    `<span class="num">${counts[c]}</span></div>`).join("");
+  $("#gpu-mix").innerHTML = rows || `<span class="muted">no worker alive</span>`;
+  const present = [...new Set(s.workers.map((w) => gpuClass(w.gpu)))].sort((a, b) => a - b);
+  $("#gpu-legend").innerHTML = present.map((c) => `<span><i class="dot" style="background:${slot(c)}"></i>${GPU_CLASSES[c][0]}</span>`).join("") +
+    `<span><i class="mb f"></i>forward</span><span><i class="mb"></i>backward</span>`;
+}
+
+// ---------- workers table
+function table(s) {
+  const head = `<tr><th>worker</th><th>status</th><th>GPU</th><th>node</th><th class="num">units</th><th class="num">GPU busy</th>
+    <th class="num">memory</th><th class="num">fwd</th><th class="num">bwd</th><th class="num">in flight</th><th class="num">steps</th>
+    <th class="num">stale</th><th class="num">net in/out</th><th class="num">mb done</th><th class="num">up</th></tr>`;
+  const rows = s.workers.map((w) => {
+    const st = w.status === "ready" ? (w.banned > 0 ? "banned" : "ready") : w.status;
+    const busy = w.util != null ? w.util : 100 * (w.busy || 0);
+    const memf = w.mem_peak && w.mem ? w.mem_peak / w.mem : 0;
+    return `<tr><td><span class="dot" style="background:${slot(gpuClass(w.gpu))}"></span> ${w.wid}</td>
+      <td>${statusHtml(st)} <span class="muted">g${w.gen ?? 0}</span></td><td>${(w.gpu || "").replace(/NVIDIA |Tesla |Quadro /g, "")}${w.bf16 ? "" : " <span class='muted'>(fp32)</span>"}</td>
+      <td>${w.host || ""} <span class="muted">${w.partition || ""}</span></td>
+      <td class="num">${w.start}–${w.end - 1} <span class="muted">(${w.end - w.start})</span></td>
+      <td class="num"><span class="mini"><i style="width:${busy}%"></i></span> ${busy.toFixed(0)}%</td>
+      <td class="num"><span class="mini"><i style="width:${100 * memf}%"></i></span> ${fmt.bytes(w.mem_peak)}</td>
+      <td class="num">${fmt.ms(w.fwd_ms)}</td><td class="num">${fmt.ms(w.bwd_ms)}</td><td class="num">${w.inflight}</td>
+      <td class="num">${w.steps_min}${w.steps_max !== w.steps_min ? "–" + w.steps_max : ""}</td>
+      <td class="num">${w.stale != null ? w.stale.toFixed(1) : "–"}</td>
+      <td class="num">${fmt.bytes(w.rate_in)}/s · ${fmt.bytes(w.rate_out)}/s</td>
+      <td class="num">${fmt.n(w.done_mb)}</td><td class="num">${fmt.dur(w.uptime)}</td></tr>`;
+  }).join("");
+  $("#wtable").innerHTML = head + rows;
+}
+
+function events(s) {
+  $("#events").innerHTML = s.events.slice().reverse().map((e) =>
+    `<div class="ev"><span class="k">${fmt.time(e.t)}</span><span>${statusHtml(
+      { join: "loading", ready: "ready", dead: "dead", leave: "leaving", fail: "banned", done: "finished", eval: "ready", ckpt: "ready", epoch: "ready", start: "ready", control: "ready", resume: "ready", rotate: "rotate" }[e.kind] || "ready", e.kind)}</span><span>${e.msg.replace(/</g, "&lt;")}</span></div>`).join("");
+}
+
+const PAGES = {
+  overview: ["Overview", (s) => { overview(s); lossChart(s, "#loss", "#loss-legend"); }],
+  training: ["Training", (s) => { trainingFigs(s); lossChart(s, "#loss-t", "#loss-t-legend"); tputChart(s); }],
+  pipeline: ["Pipeline", (s) => { gpuMix(s); pipeChart(s); }],
+  workers: ["Workers", (s) => { gpuMix(s); table(s); }],
+  activity: ["Activity", (s) => events(s)],
+  gpus: ["Free Compute", null], control: ["Control", (s) => renderInflight(s)], rotation: ["Rotation", null],
+  config: ["Configuration", null], protocol: ["Protocol", null], axpipe: ["Pipelines", null],
+};
+const ALIAS = { "": "overview", dashboard: "overview" };
+function render(s) {
+  window.LAST_STATE = s;
+  window.__last = s;
+  s.steps = s.steps || []; s.eval = s.eval || []; s.events = s.events || []; s.workers = s.workers || [];
+  s.inflight = s.inflight || []; s.units = s.units || [];
+  $("#title").textContent = `${s.run.model} · ${s.run.name}`;
+  const rs = runState(s);
+  $("#status").innerHTML = statusHtml(rs, rs === "training" ? "training" : esc(s.run.status));
+  $("#meta").textContent = `coordinator ${s.run.coord} · ${s.run.n_units} units · micro-batch ${s.run.mb_seqs}×${s.run.seq} tokens · ` +
+    `lr ${s.run.hparams.lr} · ${s.run.hparams.nesterov ? "NAdam" : "AdamW"} · batch ${s.run.hparams.target_batch} sequences per step · up ${fmt.dur(s.run.now - s.run.t0)}`;
+  const live = s.workers.filter((w) => w.status === "ready" || w.status === "loading").length;
+  $("#badge-workers").textContent = live || "";
+  $("#badge-rot").textContent = s.rotation && s.rotation.every ? `g${s.rotation.gen}` : "";
+  const f = PAGES[PAGE] && PAGES[PAGE][1];
+  if (f) f(s);
+}
+
+async function tick() {
+  try {
+    const r = await fetch("api/state", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    render(await r.json());
+  } catch (e) {
+    if (window.__proto && window.__proto.state) protoStatus(window.__proto.state);
+    else $("#status").innerHTML = statusHtml("dead", "cannot reach the coordinator · retrying");
+  }
+  setTimeout(tick, 1000);
+}
+addEventListener("resize", () => window.__last && render(window.__last));
+tick();
+
+// =====================================================================
+// key, routing, pages 2 and 3
+// =====================================================================
+let PAGE = "overview";
+const KEY = (() => {
+  const q = new URLSearchParams(location.search).get("key");
+  if (q) { sessionStorage.setItem("swarm-key", q); history.replaceState(null, "", location.pathname + location.hash); }
+  return sessionStorage.getItem("swarm-key") || "";
+})();
+$("#keyinfo").innerHTML = KEY ? `<span class="status"><span style="color:var(--good)">●</span>Control enabled</span>`
+  : `<span class="status"><span>○</span>Read-only</span>`;
+async function post(path, data) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Key": KEY }, body: JSON.stringify(data || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+function setInflight(n) {
+  fetch(`api/set?inflight=${n}`, { headers: { "X-Key": KEY } }).then((r) => { if (!r.ok) flash("in-flight change refused (control key?)"); });
+}
+let toastT = null;
+function flash(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 4000);
+}
+const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function route() {
+  let h = (location.hash || "").slice(1);
+  h = ALIAS[h] ?? h;
+  PAGE = PAGES[h] ? h : "overview";
+  for (const p of Object.keys(PAGES)) $(`#page-${p}`).hidden = p !== PAGE;
+  document.querySelectorAll(".side-nav a").forEach((a) => a.classList.toggle("on", a.dataset.page === PAGE));
+  $("#ptitle").textContent = PAGES[PAGE][0];
+  $("#root").classList.remove("drawer");
+  window.scrollTo(0, 0);
+  if (window.__last) render(window.__last);          // draw after the page is visible (real widths)
+  if (window.__cluster) renderCluster(window.__cluster);
+  if (window.__ctl) renderControl(window.__ctl);
+  clusterTick(true); controlTick();
+  if (PAGE === "config") cfgLoad();
+  if (PAGE === "protocol" || PAGE === "axpipe") protoTick(true);
+}
+// sidebar: collapse on wide screens (remembered), drawer on narrow ones
+if (localStorage.getItem("swarm-side") === "collapsed") $("#root").classList.add("collapsed");
+$("#side-toggle").onclick = () => {
+  const r = $("#root");
+  if (matchMedia("(max-width: 900px)").matches) { r.classList.toggle("drawer"); return; }
+  r.classList.toggle("collapsed");
+  localStorage.setItem("swarm-side", r.classList.contains("collapsed") ? "collapsed" : "open");
+  setTimeout(() => window.__last && render(window.__last), 200);
+};
+document.addEventListener("click", (e) => {
+  const r = $("#root");
+  if (r.classList.contains("drawer") && !e.target.closest("#side") && !e.target.closest("#side-toggle")) r.classList.remove("drawer");
+});
+addEventListener("hashchange", route);
+
+// ---------- page 2: free GPUs
+function shortGpu(g) { return (g || "?").replace(/NVIDIA |-SXM\d?|Tesla |Quadro /g, ""); }
+function renderCluster(c) {
+  window.__cluster = c;
+  if (!c.available) {
+    $("#badge-free").textContent = "?";
+    $("#g-note").hidden = false;
+    $("#g-note").innerHTML = `${statusHtml("waiting", "cluster view unavailable")}: ${esc(c.reason)}<br>Run the viewer on visu01 ` +
+      `(<code>python swarm/serve_dashboard.py --run-dir runs/&lt;run&gt;</code>) or start the coordinator with <code>--coord-local</code>.`;
+    $("#g-kpis").innerHTML = ""; $("#g-types").innerHTML = ""; $("#g-nodes").innerHTML = ""; $("#g-plan").innerHTML = ""; $("#g-limits").innerHTML = "";
+    return;
+  }
+  const nodes = c.nodes, b = c.budget;
+  const free = nodes.reduce((a, n) => a + n.free, 0), usable = nodes.reduce((a, n) => a + n.eligible, 0);
+  const planG = c.plan.reduce((a, p) => a + p.k, 0);
+  $("#badge-free").textContent = free;
+  $("#g-note").hidden = !c.stale_s || c.stale_s < 120;
+  if (c.stale_s >= 120) $("#g-note").innerHTML = `${statusHtml("waiting", "snapshot is " + fmt.dur(c.stale_s) + " old")} - no process able to run Slurm commands is refreshing it`;
+  $("#g-age").textContent = `updated ${fmt.time(c.t)} by ${c.by || "?"}`;
+  const tile = (l, v, sub) => `<div class="card kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  $("#g-kpis").innerHTML =
+    tile("Free GPUs on the cluster", free, `on ${nodes.filter((n) => n.free > 0).length} nodes`) +
+    tile("Usable by the swarm", usable, "right state, partition, GPU type allowed") +
+    tile("New job slots", b.slots == null ? "∞" : b.slots, `${b.running} running + ${b.pending} pending of max ${b.max_jobs ?? "∞"}`) +
+    tile("Would be submitted now", `${planG} GPU${planG === 1 ? "" : "s"}`, `${c.plan.length} job(s)` + (c.left > 0 ? ` · ${c.left} GPU(s) left by limits` : "")) +
+    tile("This run holds", `${c.run_gpus} GPU${c.run_gpus === 1 ? "" : "s"}`, `${c.run_jobs.filter((j) => j.kind === "w").length} worker job(s)`);
+  // by type (bar = free, darker part = usable)
+  const types = {};
+  for (const n of nodes) { const t = shortGpu(n.gpu); types[t] = types[t] || { free: 0, usable: 0, total: 0, cls: gpuClass(n.gpu) }; types[t].free += n.free; types[t].usable += n.eligible; types[t].total += n.total; }
+  const maxF = Math.max(1, ...Object.values(types).map((t) => t.total));
+  $("#g-types").innerHTML = Object.entries(types).sort((a, b) => a[1].cls - b[1].cls).map(([t, v]) =>
+    `<div style="display:grid;grid-template-columns:150px 1fr 90px;gap:10px;align-items:center;margin:6px 0">
+      <span><i class="dot" style="background:${slot(v.cls)}"></i> ${esc(t)}</span>
+      <span class="seg" title="${v.usable} usable, ${v.free} free, ${v.total} total">
+        <i style="width:${100 * v.usable / maxF}%;background:${slot(v.cls)}"></i>
+        <i style="width:${100 * (v.free - v.usable) / maxF}%;background:${slot(v.cls)};opacity:.35"></i></span>
+      <span class="num muted">${v.free} free / ${v.total}</span></div>`).join("");
+  // limits
+  $("#g-limits").innerHTML = `<table>
+    <tr><td>max running jobs</td><td class="num">${b.max_jobs ?? "unlimited / unknown"}</td></tr>
+    <tr><td>max submitted jobs</td><td class="num">${b.max_submit ?? "unlimited / unknown"}</td></tr>
+    <tr><td>max GPUs</td><td class="num">${b.max_gpus ?? "unlimited / unknown"}</td></tr>
+    <tr><td>your jobs now</td><td class="num">${b.running} running · ${b.pending} pending · ${c.other_jobs} not from this run</td></tr>
+    <tr><td>new job slots</td><td class="num"><b>${b.slots ?? "∞"}</b></td></tr></table>
+    <div class="muted" style="margin-top:6px">source: ${esc(b.source.join("; ") || "none found")}</div>` +
+    (b.blocked.length ? `<div class="note" style="margin-top:8px">${b.blocked.map((j) => `${statusHtml("banned", "job " + j.id)} ${esc(j.name)} pends on <b>${esc(j.reason)}</b>`).join("<br>")}</div>` : "");
+  $("#g-plan").innerHTML = c.plan.length ? `<table><tr><th>node</th><th>GPUs</th><th>partition</th><th class="num">time limit</th></tr>` +
+    c.plan.map((p) => `<tr><td>${p.node}</td><td><i class="dot" style="background:${slot(gpuClass(p.gpu))}"></i> ${p.k} × ${esc(shortGpu(p.gpu))}</td><td>${esc(p.partition)}</td><td class="num">${fmt.dur(p.limit_min * 60)}</td></tr>`).join("") + "</table>"
+    : `<span class="muted">nothing: ${b.slots === 0 ? "no job slot left" : usable ? "per-run caps reached" : "no usable free GPU right now"}</span>`;
+  $("#g-cpus").innerHTML = (c.cpu_nodes || []).length
+    ? `<tr><th>node</th><th class="num">cores a worker gets</th><th class="num">RAM a worker gets</th><th>partition</th><th></th></tr>` +
+      c.cpu_nodes.map((n) => `<tr><td>${esc(n.node)}</td><td class="num">${n.cores}</td><td class="num">${fmt.n(n.mem_mb / 1024)} GB</td><td>${esc(n.partition)}</td>
+        <td><button class="btn-xs" data-inc="${esc(n.node)}" data-kind="cpu" data-cores="${n.cores}" ${KEY ? "" : "disabled"} title="add this CPU node to the running pipeline">Include</button></td></tr>`).join("")
+    : `<tr><td class="muted">none right now${window.__ctl && window.__ctl.use_cpus === false ? " (CPU nodes are switched off on the Rotation page)" : ""}</td></tr>`;
+  // node table with segmented bars
+  const planned = Object.fromEntries(c.plan.map((p) => [p.node, p.k]));
+  $("#g-nodes").innerHTML = `<tr><th>node</th><th>GPU</th><th>GPUs</th><th class="num">free</th><th class="num">this run</th><th>state</th><th>partition used</th><th class="num">idle CPUs</th><th>note</th><th></th></tr>` +
+    nodes.map((n) => {
+      const others = Math.max(0, n.used - n.mine), cls = gpuClass(n.gpu);
+      const note = planned[n.node] ? `<span class="status"><span style="color:var(--good)">▲</span>next harvest takes ${planned[n.node]}</span>` :
+        n.why ? `<span class="muted">${esc(n.why)}</span>` : n.free && !n.eligible ? `<span class="muted">not usable</span>` : "";
+      return `<tr><td>${n.node}</td><td><i class="dot" style="background:${slot(cls)}"></i> ${esc(shortGpu(n.gpu))}</td>
+        <td><span class="seg" style="width:${Math.max(60, n.total * 16)}px" title="${others} used by others, ${n.mine} this run, ${n.free} free">
+          <i style="flex:${others};background:var(--text-secondary);opacity:.45"></i><i style="flex:${n.mine};background:var(--s1)"></i><i style="flex:${n.free};background:var(--good)"></i></span></td>
+        <td class="num">${n.free} / ${n.total}</td><td class="num">${n.mine || ""}</td>
+        <td>${statusHtml(/drain|down|fail|maint/.test(n.state) ? "dead" : /alloc/.test(n.state) ? "leaving" : "ready", n.state)}</td>
+        <td>${esc(n.partition || n.partitions.join(","))}</td><td class="num">${n.cpus_idle}</td><td>${note}</td>
+        <td><button class="btn-xs" data-inc="${esc(n.node)}" data-kind="gpu" data-max="${n.eligible || 0}" data-gpu="${esc(shortGpu(n.gpu))}"
+          ${KEY && n.eligible > 0 && !n.why ? "" : "disabled"} title="${n.eligible > 0 && !n.why ? "add this node's free GPUs to the running pipeline" : "no usable free GPU on this node"}">Include</button></td></tr>`;
+    }).join("");
+  if (PAGE === "control") renderJobs(c);
+}
+let clusterTimer = null;
+async function clusterTick(force) {
+  clearTimeout(clusterTimer);
+  if (PAGE === "gpus" || PAGE === "control" || PAGE === "rotation" || force) {
+    try { const r = await fetch("api/cluster" + (force ? "?refresh=1" : ""), { cache: "no-store" }); if (r.ok) renderCluster(await r.json()); } catch (e) {}
+  }
+  clusterTimer = setTimeout(() => clusterTick(false), PAGE === "gpus" || PAGE === "control" ? 10000 : 60000);
+}
+
+// ---------- page 3: control
+let formDirty = false;
+document.addEventListener("input", (e) => { if (e.target.closest("#c-form, #f-exclude")) formDirty = true; });
+function renderControl(v) {
+  window.__ctl = v;
+  $("#badge-fetch").textContent = v.enabled ? "ON" : "OFF";
+  $("#badge-fetch").style.color = v.enabled ? "var(--text-primary)" : "var(--text-secondary)";
+  if (PAGE === "rotation") return renderRotation(v);
+  if (PAGE !== "control") return;
+  const now = Date.now() / 1000;
+  $("#c-state").innerHTML = v.done ? statusHtml("finished", "run finished - no more fetching") : v.enabled ? statusHtml("training", "ON") : statusHtml("left", "OFF");
+  $("#c-sub").textContent = v.enabled && !v.done ? `next check ${v.next_harvest > now ? "in " + fmt.dur(v.next_harvest - now) : "now"} · every ${fmt.dur(v.interval)}` +
+    (v.last_harvest ? ` · last ${fmt.time(v.last_harvest)}` : "") + (v.pending_requests ? ` · ${v.pending_requests} request(s) queued` : "")
+    : v.last_harvest ? `last harvest ${fmt.time(v.last_harvest)}` : "the swarm keeps the nodes it has; no new job is submitted";
+  const ex = v.executor;
+  $("#c-exec").innerHTML = ex.alive ? `Slurm actions run by <b>${esc(ex.who)}</b>` :
+    `${statusHtml("dead", "no process can run Slurm commands")}: start <code>serve_dashboard.py</code> or <code>scout.py harvest --loop 300</code> on visu01`;
+  const noKey = !KEY;
+  $("#c-keynote").hidden = !noKey;
+  $("#c-keynote").innerHTML = `${statusHtml("waiting", "read-only")}: to use this page open the link with <code>?key=…</code> from <code>runs/${esc(v.run)}/dashboard.url</code> (or printed by <code>scout.py status</code>).`;
+  $("#c-start").disabled = noKey || v.enabled || v.done; $("#c-stop").disabled = noKey || !v.enabled; $("#c-now").disabled = noKey || v.done;
+  $("#c-save").disabled = noKey; $("#c-cancelpend").disabled = noKey;
+  if (!formDirty) {
+    for (const k of ["interval", "max_gpus", "max_per_node", "max_jobs", "time", "partitions"]) $(`#f-${k}`).value = v[k] ?? "";
+    // values are the RAW Slurm GPU names (what scout matches), labels the short ones
+    const types = new Set(GPU_CHIPS);
+    for (const n of (window.__cluster?.nodes || [])) if (n.gpu) types.add(n.gpu);
+    for (const t of v.exclude_gpus) types.add(t);
+    $("#f-exclude").innerHTML = [...types].sort((a, b) => gpuClass(a) - gpuClass(b)).map((t) =>
+      `<label><i class="dot" style="background:${slot(gpuClass(t))}"></i><input type="checkbox" value="${esc(t)}" ${v.exclude_gpus.includes(t) ? "checked" : ""}> ${esc(shortGpu(t))}</label>`).join("");
+  }
+  $("#c-log").innerHTML = v.log.slice().reverse().map((e) => `<div class="ev"><span class="k">${fmt.time(e.t)}</span><span>${statusHtml(
+    { start: "training", stop: "left", harvest: "ready", release: "leaving", error: "dead", request: "loading", settings: "ready" }[e.kind] || "ready", e.kind)}</span><span>${esc(e.msg)}</span></div>`).join("")
+    || `<span class="muted">nothing yet</span>`;
+  if (window.__cluster) renderJobs(window.__cluster);
+  renderRotation(v);
+}
+const GPU_CHIPS = ["P5000", "P100-SXM2-16GB", "P6000", "V100-SXM2-16GB", "V100-SXM2-32GB", "RTX"];
+function renderJobs(c) {
+  if (!c.available) { $("#c-jobs").innerHTML = `<tr><td class="muted">cluster view unavailable</td></tr>`; $("#c-budget").innerHTML = ""; return; }
+  const b = c.budget;
+  $("#c-budget").innerHTML = `<div class="kpi"><div class="value">${b.slots ?? "∞"}<span class="muted" style="font-size:13px"> new job slot(s)</span></div>
+    <div class="sub">${b.running} running + ${b.pending} pending of max ${b.max_jobs ?? "∞"} running jobs (all your jobs count)</div>
+    <div class="bar"><i style="width:${b.max_jobs ? 100 * Math.min(1, (b.running + b.pending) / b.max_jobs) : 0}%"></i></div></div>`;
+  $("#c-jobs").innerHTML = `<tr><th>job</th><th>role</th><th>state</th><th>node</th><th class="num">GPUs</th><th>partition</th><th class="num">elapsed</th><th class="num">left</th><th></th></tr>` +
+    (c.run_jobs.map((j) => `<tr><td>${j.id}</td><td>${j.kind === "coord" ? "coordinator" : "workers"}</td>
+      <td>${statusHtml(j.state === "RUNNING" ? "ready" : j.state === "PENDING" ? "loading" : "leaving", j.state.toLowerCase() + (j.state === "PENDING" && j.reason ? " (" + esc(j.reason) + ")" : ""))}</td>
+      <td>${esc(j.node || "")}</td><td class="num">${j.gpus || ""}</td><td>${esc(j.partition)}</td><td class="num">${esc(j.used || "")}</td><td class="num">${esc(j.left || "")}</td>
+      <td>${j.kind === "w" ? `<button class="danger" data-release="${j.id}" ${KEY ? "" : "disabled"}>${j.state === "PENDING" ? "cancel" : "release"}</button>` : ""}</td></tr>`).join("")
+      || `<tr><td colspan="9" class="muted">no Slurm job for this run</td></tr>`);
+  document.querySelectorAll("[data-release]").forEach((btn) => btn.onclick = async () => {
+    const id = btn.dataset.release;
+    if (!confirm(`Release job ${id}? Its workers save the units only they hold, then leave the swarm and free their GPUs. The node is then not re-taken by harvesting for 2 h.`)) return;
+    try { renderControl(await post("api/control/release", { job: id })); flash(`release of ${id} requested`); } catch (e) { flash("refused: " + e.message); }
+  });
+}
+function renderInflight(s) {
+  const k = s.kpi;
+  $("#c-inflight").innerHTML = `<span style="font-size:20px;font-weight:650">${k.inflight}</span><span class="muted">/ ${k.inflight_limit} ${s.run.coord ? "" : ""}</span>
+    <button data-d="-1" ${KEY ? "" : "disabled"}>−</button><button data-d="+1" ${KEY ? "" : "disabled"}>+</button><button data-d="0" ${KEY ? "" : "disabled"}>auto</button>
+    <span class="muted">more in flight = GPUs busier, gradients a bit staler</span>`;
+  document.querySelectorAll("#c-inflight button").forEach((b) => b.onclick = () => {
+    const d = b.dataset.d; setInflight(d === "0" ? 0 : Math.max(1, k.inflight_limit + Number(d)));
+  });
+}
+async function act(path, data, msg) {
+  try { renderControl(await post(path, data)); flash(msg); clusterTick(true); } catch (e) { flash("refused: " + e.message); }
+}
+$("#c-start").onclick = () => act("api/control/set", { enabled: true }, "fetching started");
+$("#c-stop").onclick = () => act("api/control/set", { enabled: false }, "fetching stopped (the swarm keeps its current nodes)");
+$("#c-now").onclick = () => act("api/control/harvest_now", {}, "harvest requested (runs within ~5 s)");
+$("#c-cancelpend").onclick = () => { if (confirm("Cancel all PENDING worker jobs of this run?")) act("api/control/cancel_pending", {}, "cancel of pending jobs requested"); };
+$("#c-save").onclick = async () => {
+  const d = { interval: +$("#f-interval").value || 300, max_gpus: +$("#f-max_gpus").value || 0, max_per_node: +$("#f-max_per_node").value || 0,
+    max_jobs: +$("#f-max_jobs").value || 0, time: $("#f-time").value || "2-00:00:00", partitions: $("#f-partitions").value.trim(),
+    exclude_gpus: [...document.querySelectorAll("#f-exclude input:checked")].map((i) => i.value) };
+  formDirty = false;
+  await act("api/control/set", d, "settings saved");
+};
+let rotDirty = false;
+const ROT_FIELDS = ["r-every", "r-caps", "r-slower", "r-rescue", "r-copymax", "r-copytarget", "r-cpucores", "r-cpus"];
+document.addEventListener("input", (e) => { if (ROT_FIELDS.includes(e.target.id)) rotDirty = true; });
+function renderRotation(v) {
+  const r = window.__last && window.__last.rotation;
+  if (!rotDirty) {
+    $("#r-every").value = v.rotate_every; $("#r-caps").value = v.rotate_caps; $("#r-slower").value = v.rotate_slower_ok ?? 0;
+    $("#r-rescue").value = v.rescue_after ?? 90; $("#r-copymax").value = v.rotate_copy_max ?? 900;
+    $("#r-copytarget").value = v.rotate_copy_target ?? 300; $("#r-cpucores").value = v.cpu_min_cores ?? 16; $("#r-cpus").checked = v.use_cpus !== false;
+  }
+  $("#r-save").disabled = !KEY; $("#r-now").disabled = !KEY || v.done || (r && r.state !== "idle");
+  if (!r) { $("#r-state").textContent = "–"; $("#r-sub").textContent = "needs the coordinator's state"; $("#r-hist").innerHTML = ""; return; }
+  $("#r-state").innerHTML = `generation ${r.gen} <span class="muted" style="font-size:14px">· ${r.stages ?? "–"} stages · step ${r.step}</span>`;
+  $("#r-sub").innerHTML = statusHtml(r.state === "idle" ? (r.every ? "ready" : "left") : "rotate", rotationLine(r)) + (r.msg ? ` · last check: ${esc(r.msg)}` : "");
+  const p = r.plan, learned = Object.entries(r.learned || {}), links = Object.entries(r.links || {});
+  const sec = (x) => x == null ? "–" : x < 10 ? x.toFixed(1) + " s" : fmt.dur(x);
+  $("#r-plan").innerHTML =
+    `<dt>pending plan</dt><dd>${p ? `~${sec(p.t_mb)} per micro-batch on ${p.n_gpu} GPU(s) + ${p.n_cpu} CPU node(s)` +
+      (p.t_cur ? ` <span class="muted">(current pipeline ~${sec(p.t_cur)})</span>` : "") : `<span class="muted">none</span>`}</dd>
+     <dt>current pipeline</dt><dd>${r.t_cur ? `~${sec(r.t_cur)} per micro-batch (measured)` : `<span class="muted">not measured yet</span>`}</dd>
+     <dt>measured device speed</dt><dd>${learned.length ? learned.map(([n, v]) => `${esc(n)} <b>${fmt.n(v, 3)}</b>`).join(" · ") + ` <span class="muted">effective TFLOP/s, replaces the table guess</span>` : `<span class="muted">learned after 3 micro-batches per device type</span>`}</dd>
+     <dt>network into nodes</dt><dd>${links.length ? links.map(([n, v]) => `${esc(n)} <b>${fmt.n(v)}</b> MB/s`).join(" · ") : `<span class="muted">measured at the first switch</span>`}</dd>
+     <dt>state copy</dt><dd>${r.est_copy_s != null ? `estimated ~${sec(r.est_copy_s)}, timeout ${sec(r.copy_timeout)}` : `<span class="muted">estimated by a bandwidth probe before each switch (training is not paused for it)</span>`}</dd>
+     <dt>coverage</dt><dd>${r.stall_s != null ? statusHtml("dead", `units uncovered for ${fmt.dur(r.stall_s)}`) : statusHtml("ready", "every unit has a holder")}
+       ${r.rescues ? ` · ${r.rescues} rescue(s)` : ""}${r.rescue_msg ? ` · ${esc(r.rescue_msg)}` : ""}</dd>`;
+  const devs = (h) => Object.entries(h.gpus).map(([g, n]) => `<i class="dot" style="background:${slot(gpuClass(g))}"></i>${n}× ${esc(shortGpu(g))}`).join(" ");
+  $("#r-hist").innerHTML = `<tr><th>generation</th><th class="num">from step</th><th>devices</th><th class="num">stages</th><th class="num">est. per micro-batch</th>
+    <th class="num">waited</th><th class="num">finishing the step</th><th class="num">link</th><th class="num">copy est.</th><th class="num">copied</th><th class="num">merged units</th><th class="num">training stopped</th><th class="num">old workers</th><th>at</th></tr>` +
+    (r.hist.slice().reverse().map((h) => `<tr><td>${h.gen}</td><td class="num">${h.step}</td><td>${devs(h)}</td>
+      <td class="num">${h.stages}</td><td class="num">${sec(h.est_t_mb)}</td><td class="num">${fmt.dur(h.wait_s)}</td><td class="num">${(h.drain_s ?? 0).toFixed(1)} s</td>
+      <td class="num">${h.link_mb_s ? fmt.n(h.link_mb_s) + " MB/s" : "–"}</td><td class="num">${sec(h.est_copy_s)}</td>
+      <td class="num">${h.copied_gb != null ? fmt.n(h.copied_gb, 2) + " GB" : "–"}</td><td class="num">${h.merged_units ?? "–"}</td>
+      <td class="num"><b>${h.pause_s.toFixed(1)} s</b></td><td class="num">${h.old_workers}</td><td>${fmt.time(h.t)}</td></tr>`).join("")
+      || `<tr><td colspan="14" class="muted">no rotation yet</td></tr>`);
+}
+$("#r-save").onclick = async () => {
+  rotDirty = false;
+  await act("api/control/set", { rotate_every: +$("#r-every").value || 0, rotate_caps: ($("#r-caps").value || "auto").trim(),
+    rotate_slower_ok: +$("#r-slower").value || 0, rescue_after: +$("#r-rescue").value || 0, rotate_copy_max: +$("#r-copymax").value || 0,
+    rotate_copy_target: +$("#r-copytarget").value || 0, cpu_min_cores: +$("#r-cpucores").value || 16, use_cpus: $("#r-cpus").checked }, "rotation settings saved");
+};
+$("#r-now").onclick = () => act("api/control/rotate_now", {}, "switch requested: the coordinator checks the free compute now");
+let ctlTimer = null;
+async function controlTick() {
+  clearTimeout(ctlTimer);
+  try { const r = await fetch("api/control", { cache: "no-store" }); if (r.ok) renderControl(await r.json()); } catch (e) {}
+  ctlTimer = setTimeout(controlTick, PAGE === "control" || PAGE === "rotation" ? 2000 : 15000);
+}
+// =====================================================================
+// Configuration (Axiom): inputs -> api/axiom/evaluate -> verdict, bounds, charts
+// =====================================================================
+const CFG_NUM = ["n", "f", "tau"];
+const CFG_TXT = ["eps", "delta", "kappa", "pots_threshold", "beta", "eta", "S", "Sr"];
+const CFG_AUTO = ["U", "v", "b"];
+const CFG_CHK = ["require_worthwhile", "require_calibrated"];
+const CFG_CAL = ["eps", "delta", "kappa", "tau", "pi"];
+const CFG_REC = ["model_dir", "data_dir", "hparams"];
+let cfgLoaded = false, cfgTimer = null, cfgLast = null, cfgSeq = 0;
+
+function piToText(t) { return (t || []).map(([n, p]) => `${n}:${p}`).join(", "); }
+function piFromText(s) {
+  return String(s || "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => x.split(":").map(Number))
+    .filter((a) => a.length === 2 && a.every(isFinite));
+}
+function cfgFill(inputs, recipe) {
+  for (const k of CFG_NUM.concat(CFG_TXT)) if (inputs[k] != null) $(`#c-${k}`).value = inputs[k];
+  for (const k of CFG_AUTO) $(`#c-${k}`).value = inputs[k] == null ? "auto" : inputs[k];
+  for (const k of CFG_CHK) $(`#c-${k}`).checked = !!inputs[k];
+  for (const k of CFG_CAL) $(`#c-cal-${k}`).checked = !!(inputs.calibrated || {})[k];
+  $("#c-pi_table").value = piToText(inputs.pi_table);
+  $("#c-pi_max").value = inputs.pi_max == null ? "" : inputs.pi_max;
+  for (const k of CFG_REC) $(`#c-${k}`).value = (recipe || {})[k] || "";
+}
+function cfgRead() {
+  const inputs = {}, recipe = {};
+  for (const k of CFG_NUM) inputs[k] = Number($(`#c-${k}`).value);
+  for (const k of CFG_TXT) inputs[k] = Number($(`#c-${k}`).value);
+  for (const k of CFG_AUTO) { const v = $(`#c-${k}`).value.trim(); inputs[k] = !v || v === "auto" ? null : Number(v); }
+  for (const k of CFG_CHK) inputs[k] = $(`#c-${k}`).checked;
+  inputs.calibrated = Object.fromEntries(CFG_CAL.map((k) => [k, $(`#c-cal-${k}`).checked]));
+  inputs.pi_table = piFromText($("#c-pi_table").value);
+  const pm = $("#c-pi_max").value.trim(); inputs.pi_max = pm ? Number(pm) : null;
+  for (const k of CFG_REC) recipe[k] = $(`#c-${k}`).value.trim();
+  return { inputs, recipe };
+}
+async function cfgLoad() {
+  if (cfgLoaded) { if (cfgLast) cfgRender(cfgLast); return; }
+  try {
+    const r = await (await fetch("api/axiom/config", { cache: "no-store" })).json();
+    const sv = r.saved;
+    cfgFill(sv ? sv.inputs : r.defaults.inputs, sv ? sv.recipe.recipe : r.defaults.recipe);
+    if (sv) {
+      // the saved inputs carry the resolved U; show 'auto' again when it came from the recipe
+      if (sv.recipe && sv.recipe.U === sv.inputs.U) $("#c-U").value = "auto";
+      cfgSavedLine(sv);
+    }
+    cfgLoaded = true;
+    document.querySelectorAll("#page-config input").forEach((i) => i.addEventListener(i.type === "checkbox" ? "change" : "input", cfgSoon));
+    cfgEval();
+  } catch (e) { $("#c-verdict").textContent = "–"; $("#c-verdict-sub").textContent = "cannot reach the server: " + e.message; }
+}
+function cfgSavedLine(sv) {
+  $("#c-saved").textContent = sv ? `saved ${new Date(sv.saved_t * 1000).toLocaleString()} · ${sv.verdict}` +
+    (sv.approved ? ` · approved for training ${new Date(sv.approved_t * 1000).toLocaleString()}` : " · not approved") +
+    ` · ${sv.sha256.slice(0, 12)}` : "";
+  $("#badge-cfg").textContent = sv ? (sv.approved ? "✓" : sv.verdict === "GO" ? "GO" : "✕") : "";
+}
+function cfgSoon() { clearTimeout(cfgTimer); cfgTimer = setTimeout(cfgEval, 350); }
+async function cfgEval() {
+  const seq = ++cfgSeq;
+  $("#c-verdict-sub").textContent = "computing…";
+  try {
+    const r = await fetch("api/axiom/evaluate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfgRead()) });
+    const j = await r.json();
+    if (seq !== cfgSeq) return;                 // a newer edit is on its way
+    cfgLast = j; cfgRender(j);
+  } catch (e) { $("#c-verdict-sub").textContent = "evaluation failed: " + e.message; }
+}
+const pct = (x, d = 0) => x == null || !isFinite(x) ? "–" : (100 * x).toFixed(d) + "%";
+const num = (x, d = 2) => x == null ? "–" : !isFinite(x) ? "∞" : Math.abs(x) >= 1e4 ? fmt.n(x, 0) : (+x).toFixed(d);
+const prob = (x) => x == null ? "–" : x === 0 ? "0" : x < 1e-4 ? x.toExponential(1) : x.toFixed(4);
+
+function cfgRender(j) {
+  const res = j.result, rec = j.recipe, b = res.best, c = res.inputs || {};
+  const go = res.verdict === "GO";
+  $("#c-verdict").textContent = res.verdict; $("#c-verdict").className = "v " + (go ? "go" : "nogo");
+  $("#c-verdict-sub").textContent = go
+    ? `deployment risk ≤ ${prob(b.p_deploy)} (target β = ${c.beta}) at ${pct(b.cost)} of the owner's cost of training locally`
+    : "training cannot start with this configuration";
+  $("#c-reasons").innerHTML = (res.reasons || []).map((r) => `<li>✕ ${esc(r)}</li>`).join("") +
+    (res.warnings || []).map((w) => `<li class="warn">! ${esc(w)}</li>`).join("");
+  $("#c-save").disabled = !KEY; $("#c-approve").disabled = !KEY;
+  const fig = (l, v, s) => `<div class="fig"><div class="label">${l}</div><div class="value">${v}</div><div class="sub" title="${esc(String(s || "").replace(/<[^>]*>/g, ""))}">${s || "&nbsp;"}</div></div>`;
+  $("#c-figs").innerHTML = b ? (
+    fig("Audit rate v", pct(b.v), `minimum v* = ${pct(b.v_star, 1)} for β = ${c.beta}`) +
+    fig("Exclusion threshold K", b.K, c.eps > 0 ? `smallest K with ≤ ${c.eta} expected honest exclusions` : "ε = 0: no honest step is ever rejected") +
+    fig("Cleaning steps b", b.b, b.b ? `owner trains b steps on clean data · covers N ≤ ${num(b.N_b, 0)}` : "none: the implantation bound alone gives β") +
+    fig("Owner cost", pct(b.cost), `audits ${pct(b.cost_audits)} · cleaning ${pct(b.cost_cleaning)} · fallback ${pct(b.cost_fallback, 1)}`) +
+    fig("Deployment risk", `≤ ${prob(b.p_deploy)}`, `implantation ≤ ${prob(b.p_implant)}`) +
+    fig("Accepted malicious updates", `≤ ${num(b.E_Na, 1)}`, `expected; 99% quantile ${num(b.Na_q99, 0)} · without exclusion ~${num(res.rejection_only_Na, 0)}`)
+  ) : fig("No feasible policy", "–", "see the reasons above");
+  const row = (k, v, ref) => `<dt>${k}</dt><dd>${v}${ref ? `<small>${ref}</small>` : ""}</dd>`;
+  $("#c-guar").innerHTML = b ? (
+    row("U accepted updates", `${fmt.n(c.U)} <span class="muted">(${esc(res.U_source)})</span>`) +
+    row("Minimum audit rate v*(K, b)", pct(b.v_star, 1), "Cor. 3") +
+    row("Implantation probability", "≤ " + prob(b.p_implant), "Cor. 2, eq. 5") +
+    row("Deployment risk after b cleaning steps", "≤ " + prob(b.p_deploy), "Prop. 5") +
+    row("Malicious steps executed", "≤ " + num(b.E_NM, 1) + " expected", "Thm 1") +
+    row("Accepted malicious updates", `≤ ${num(b.E_Na, 1)} expected · median ${num(b.Na_q50, 0)} · 95% ${num(b.Na_q95, 0)} · 99% ${num(b.Na_q99, 0)}`, "Thm 1, NB(fK, vδ)") +
+    row("Exposure (steps with an effective backdoor)", !isFinite(b.exposure) ? "unbounded (π unknown)" : b.exposure_complete
+        ? "≤ " + num(b.exposure, 0) + " expected" : `≥ ${num(b.exposure, 0)} up to N = ${b.exposure_last_N}; π unknown beyond, Pr(N~ > ${b.exposure_last_N}) = ${prob(b.exposure_tail)}`, "Prop. 4") +
+    row("Collapse time (last attacker excluded)", "≤ " + num(b.t_col, 0) + " steps expected", "Prop. 3") +
+    row("Delegated steps Ā (incl. rejected)", "≤ " + num(b.A_bar, 0), "Cor. 4") +
+    row("Audits", "~" + num(b.audits, 0) + ` <span class="muted">(${num(b.audits * c.kappa, 0)} step-equivalents of owner compute)</span>`) +
+    row("Honest trainers excluded", "≤ " + num(b.honest_excl, 3) + " expected", "Prop. 6") +
+    row("Local fallback probability", "≤ " + prob(b.p_fallback), "Prop. 6") +
+    row("Without exclusion (rejection only)", `plateau ${pct(res.plateau_no_exclusion, 0)} risk at the same v (uniform π = ${num(res.plateau_pi, 0)})`, "Prop. 1")
+  ) : "";
+  const rr = rec || {}, m = rr.model || {}, d = rr.data || {}, l = rr.lora || {};
+  $("#c-recipe").innerHTML =
+    row("Status", rr.ok ? "✓ readable" : `✕ ${esc((rr.errors || []).join("; "))}`) +
+    row("Model", m.layers ? `${m.layers} layers · hidden ${m.hidden} · vocab ${fmt.n(m.vocab)} · ${fmt.bytes(m.bytes)} in ${m.shards} shards` : "–") +
+    row("Model fingerprint", m.fingerprint ? `<code>${m.fingerprint.slice(0, 16)}…</code>` : "–", m.fingerprint_kind || "") +
+    row("LoRA", l.params ? `r = ${l.r} on ${esc((l.targets || []).join(", "))} · ${fmt.si(l.params)} parameters · state ${fmt.bytes(l.state_bytes)}` : "–", "moves to the next leader every step") +
+    row("Data", d.rows ? `${fmt.n(d.rows)} training rows of ${d.seq} tokens · ${fmt.si(d.loss_tokens)} loss tokens · test ${fmt.n(d.test_rows)}` : "–") +
+    row("Data sha256", d.sha256 ? `<code>${d.sha256.slice(0, 16)}…</code>` : "–", "the owner prescribes batches by index into this") +
+    row("Hyperparameters", rr.hparams ? `lr ${rr.hparams.lr} · batch ${rr.hparams.batch_size} · epochs ${rr.hparams.epochs} · ${esc(rr.hparams.schedule || "")}` : "–") +
+    row("U from the recipe", rr.U != null ? fmt.n(rr.U) : "–", "ceil(rows × epochs / batch)");
+  const tried = res.tried || [];
+  $("#c-tried").innerHTML = `<tr><th>b cleaning</th><th>N_b</th><th>K</th><th>v*</th><th>owner cost</th><th></th></tr>` +
+    tried.map((t) => `<tr class="${b && t.ok && t.b === b.b ? "chosen" : ""}"><td class="num">${t.b}</td><td class="num">${t.ok ? num(t.N_b, 0) : "–"}</td>` +
+      `<td class="num">${t.ok ? t.K : "–"}</td><td class="num">${t.ok ? pct(t.v, 1) : "infeasible"}</td><td class="num">${t.ok ? pct(t.cost) : "–"}</td>` +
+      `<td>${b && t.ok && t.b === b.b ? "← chosen (least cost)" : ""}</td></tr>`).join("");
+  const S = res.series;
+  if (S) {
+    const kap = S.audit_every_step;
+    cfgChart("#c-ch-u", S.cost_vs_U, { logx: true, x: "U accepted updates", mark: c.U, y: "cost", refs: [[1, "training locally"], [kap, "audit every step"]], xf: (x) => fmt.si(x) });
+    cfgChart("#c-ch-eps", S.cost_vs_eps.filter((p) => p[0] > 0), { logx: true, x: "ε", mark: c.eps > 0 ? c.eps : null, y: "cost", refs: [[1, "training locally"]], xf: (x) => x.toExponential(0), zero: S.cost_vs_eps[0] });
+    cfgChart("#c-ch-f", S.vstar_vs_f, { logx: false, x: "f malicious", mark: c.f, y: "v*", refs: [[1, "v = 1"]], xf: (x) => String(x) });
+  }
+}
+
+// one-series line chart: thin line + markers, reference lines labelled at their end, a vertical mark at
+// the current input, nearest-point tooltip; a null y (infeasible) breaks the line and is drawn as ✕
+function cfgChart(sel, pts, o) {
+  const svg = $(sel); clear(svg);
+  const W = svg.clientWidth || 360, H = svg.clientHeight || 220, m = { l: 44, r: 12, t: 12, b: 34 };
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]).filter((y) => y != null);
+  if (!xs.length) return;
+  const tx = (x) => o.logx ? Math.log10(x) : x;
+  const x0 = tx(Math.min(...xs)), x1 = tx(Math.max(...xs));
+  const ymax = Math.max(1.05, ...ys.map((y) => y * 1.08), ...(o.refs || []).map((r) => r[0] * 1.08));
+  const X = (x) => m.l + (tx(x) - x0) / ((x1 - x0) || 1) * (W - m.l - m.r), Y = (y) => H - m.b - y / ymax * (H - m.t - m.b);
+  const ink = css("--text-secondary"), grid = css("--grid"), col = css("--s1");
+  for (const t of niceTicks(0, ymax, 4)) {
+    el("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), stroke: grid }, svg);
+    el("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end", "font-size": 11, fill: ink }, svg).textContent = o.y === "v*" ? (100 * t).toFixed(0) + "%" : (100 * t).toFixed(0) + "%";
+  }
+  const xt = o.logx ? (() => { const a = []; for (let e = Math.ceil(x0); e <= Math.floor(x1); e++) a.push(10 ** e); return a; })() : niceTicks(Math.min(...xs), Math.max(...xs), 5);
+  for (const t of xt) el("text", { x: X(t), y: H - m.b + 16, "text-anchor": "middle", "font-size": 11, fill: ink }, svg).textContent = o.xf(t);
+  el("text", { x: (W + m.l) / 2, y: H - 4, "text-anchor": "middle", "font-size": 11, fill: ink }, svg).textContent = o.x;
+  for (const [y, label] of o.refs || []) {
+    if (y > ymax) continue;
+    el("line", { x1: m.l, x2: W - m.r, y1: Y(y), y2: Y(y), stroke: ink, "stroke-dasharray": "4 4", "stroke-width": 1 }, svg);
+    el("text", { x: W - m.r, y: Y(y) - 4, "text-anchor": "end", "font-size": 11, fill: ink }, svg).textContent = label;
+  }
+  if (o.mark != null && isFinite(tx(o.mark))) {
+    el("line", { x1: X(o.mark), x2: X(o.mark), y1: m.t, y2: H - m.b, stroke: css("--text-primary"), "stroke-width": 1, opacity: 0.5 }, svg);
+    el("text", { x: X(o.mark) + 4, y: m.t + 10, "font-size": 11, fill: css("--text-primary") }, svg).textContent = "this run";
+  }
+  let d = "", pen = false;
+  for (const [x, y] of pts) { if (y == null) { pen = false; continue; } d += (pen ? "L" : "M") + X(x).toFixed(1) + "," + Y(y).toFixed(1); pen = true; }
+  el("path", { d, fill: "none", stroke: col, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  for (const [x, y] of pts) {
+    if (y == null) { el("text", { x: X(x), y: H - m.b - 4, "text-anchor": "middle", "font-size": 11, fill: css("--critical") }, svg).textContent = "✕"; continue; }
+    el("circle", { cx: X(x), cy: Y(y), r: 3, fill: col, stroke: css("--surface-1"), "stroke-width": 1.5 }, svg);
+  }
+  const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" }, svg);
+  hit.addEventListener("mousemove", (ev) => {
+    const bx = svg.getBoundingClientRect().left, mx = ev.clientX - bx;
+    let best = pts[0]; for (const p of pts) if (Math.abs(X(p[0]) - mx) < Math.abs(X(best[0]) - mx)) best = p;
+    showTip(`${esc(o.x)} = <b>${o.xf(best[0])}</b><br>${o.y === "v*" ? "v*" : "owner cost"}: <b>${best[1] == null ? "infeasible" : pct(best[1], 1)}</b>`, ev);
+  });
+  hit.addEventListener("mouseleave", hideTip);
+  if (o.zero && o.zero[1] != null) el("text", { x: m.l + 4, y: m.t + 10, "font-size": 11, fill: ink }, svg).textContent = `ε = 0: ${pct(o.zero[1], 1)}`;
+}
+$("#c-save").onclick = async () => {
+  try { const sv = await post("api/axiom/save", cfgRead()); cfgSavedLine(sv); flash(`configuration saved: ${sv.verdict}`); }
+  catch (e) { flash("save refused: " + e.message); }
+};
+$("#c-approve").onclick = async () => {
+  if (!confirm("Approve the SAVED configuration for training? The owner will refuse to train with any other.")) return;
+  try {
+    const sv = await post("api/axiom/approve", {}); cfgSavedLine(sv);
+    const st = window.__proto && window.__proto.state;
+    flash(!st ? "approved, but no owner is running yet: when it starts it calibrates, which asks for approval again"
+      : st.phase === "waiting for approval" ? "approved: the owner starts training within seconds (see Protocol)" : `approved (owner: ${st.phase})`);
+  }
+  catch (e) { flash("approval refused: " + e.message); }
+};
+
+// =====================================================================
+// Protocol page (Axiom owner)
+// =====================================================================
+const PHASE = { training: ["good", "●"], calibrating: ["warning", "◌"], "waiting for approval": ["warning", "◑"],
+  "waiting for stages": ["warning", "◌"], starting: ["warning", "◌"], cleaning: ["good", "●"], done: ["good", "✓"] };
+function protoAge(s) {               // seconds since the owner's side last showed life (owner or its leader)
+  const L = (window.__proto && window.__proto.leaders) || {};
+  const t = Math.max(s.now || 0, (L.progress && L.progress.t) || 0, s.current ? 0 : 0);
+  return Date.now() / 1000 - t;
+}
+function protoStatus(s) {
+  const [c, i] = PHASE[s.phase] || ["warning", "•"];
+  const stale = protoAge(s) > (s.current ? 900 : 120);
+  $("#status").innerHTML = stale ? statusHtml("dead", `owner silent for ${fmt.dur(Date.now() / 1000 - s.now)}`)
+    : `<span class="status"><span style="color:var(--${c})">${i}</span>owner · ${esc(s.phase)}${s.phase === "training" && s.U ? ` · ${s.D}/${s.U}` : ""}</span>`;
+}
+let protoT = null;
+async function protoTick(force) {
+  clearTimeout(protoT);
+  try {
+    const r = await fetch("api/axiom/owner", { cache: "no-store" });
+    if (r.ok) {
+      window.__proto = await r.json(); window.__protoAt = Date.now() / 1000;
+      if (PAGE === "protocol") renderProto(window.__proto);
+      if (PAGE === "axpipe") renderAxPipe(window.__proto);
+      // an Axiom run without a swarm coordinator: hide the swarm pages
+      $("#root").classList.toggle("axiom-mode", !!window.__proto.state && !window.__last);
+      if ($("#root").classList.contains("axiom-mode") && ["overview", "training", "pipeline", "workers", "activity", "control", "rotation"].includes(PAGE)) location.hash = "#protocol";
+    }
+  } catch (e) {}
+  const s = window.__proto && window.__proto.state;
+  if (s) { $("#badge-proto").textContent = s.phase === "training" ? `${s.D}/${s.U}` : s.phase === "done" ? "✓" : "◌"; if (!window.__last) protoStatus(s); }
+  protoT = setTimeout(protoTick, PAGE === "axpipe" ? 1000 : PAGE === "protocol" ? 2000 : 8000);
+}
+function renderProto(p) {
+  const s = p.state;
+  if (!s) { $("#pr-phase").textContent = "Owner not started"; $("#pr-msg").textContent = "its Slurm job has not run yet (pending?): python axiom/launch.py status --run <run>. Calibration, then approval, come after it starts."; return; }
+  protoStatus(s);
+  const now = s.now, stale = protoAge(s) > (s.current ? 900 : 120);
+  $("#pr-phase").textContent = s.phase.charAt(0).toUpperCase() + s.phase.slice(1);
+  $("#pr-phase").className = "v" + (s.phase === "training" || s.phase === "done" ? " go" : "");
+  $("#pr-msg").textContent = (stale ? `owner silent for ${fmt.dur(protoAge(s))} (job ended? resubmit: launch.py owner) · ` : "") + (s.phase_msg || "");
+  const c = s.current;
+  $("#pr-now").innerHTML = c ? `Step <b>${c.t}</b> (update ${c.D + 1}) · leader <b>${esc(c.leader)}</b>${c.route != null && c.route !== "owner" ? ` on route ${c.route}` : ""} · ${esc(c.what)} · for ${fmt.dur(Date.now() / 1000 - c.since)}` : "";
+  $("#pr-bar").style.width = s.U ? `${(100 * s.D / s.U).toFixed(1)}%` : "0%";
+  const led = p.ledger || [], k = s.counts || {};
+  const steps = led.filter((e) => ["accept", "reject"].includes(e.verdict));
+  const dt = steps.slice(-20).map((e) => e.seconds).filter((x) => x);
+  const avg = dt.length ? dt.reduce((a, b) => a + b, 0) / dt.length : null;
+  const fig = (l, v, sub) => `<div class="fig"><div class="label">${l}</div><div class="value">${v}</div><div class="sub" title="${esc(String(sub || "").replace(/<[^>]*>/g, ""))}">${sub || "&nbsp;"}</div></div>`;
+  const excl = (s.trust || []).filter((x) => x.excluded).length;
+  $("#pr-figs").innerHTML = [
+    fig("Accepted updates", `${s.D}<small> / ${s.U ?? "–"}</small>`, `step ${s.t} · ${k.local || 0} local · ${s.cleaned || 0}/${s.b ?? "–"} cleaning`),
+    fig("Audits", `${k.audits || 0}`, s.v != null ? `v = ${(100 * s.v).toFixed(1)}% · ${steps.length ? (100 * (k.audits || 0) / Math.max(1, k.steps || 0)).toFixed(0) : 0}% so far` : "policy not approved yet"),
+    fig("Rejections", `${k.rejections || 0}`, `${excl} excluded · K = ${s.K ?? "–"} · ${k.timeouts || 0} timeouts`),
+    fig("Time per step", avg ? fmt.dur(avg) : "–", avg && s.U ? `about ${fmt.dur(avg * (s.U - s.D))} to go` : (s.hardware && s.hardware.gpu ? `owner: ${esc(s.hardware.gpu)}` : "")),
+  ].join("");
+  protoLoss(led); protoDist(led, s.threshold);
+  // pipelines (leaders_state.json) and the worker pool
+  const LS = p.leaders || {}, pipes = LS.pipelines || [];
+  const pr = LS.progress && Date.now() / 1000 - LS.progress.t < 60 ? LS.progress : null;
+  if (c && pr && pr.leader === c.leader && pr.t >= c.since - 1 && !/replay/.test(c.what)) $("#pr-now").innerHTML += ` · micro-batch <b>${pr.done}/${pr.total}</b>`;
+  if (LS.note) $("#pr-now").innerHTML += ` · ${esc(LS.note)}`;
+  $("#pr-routes").innerHTML = `<tr><th>Pipeline</th><th>Stages (units, GPU, precision, node)</th><th>Built by</th><th>Leaders using it</th></tr>` + (pipes.length ? pipes.map((r) => {
+    const ls = (s.trust || []).filter((x) => x.route === r.id).map((x) => x.id);
+    return `<tr><td>${r.id}</td><td style="white-space:normal">${r.stages.map((st) => `<span class="pill" style="margin:2px 4px 2px 0"><span style="color:var(--good)">●</span>[${st.a},${st.b}) ${esc(st.gpu)} · ${esc(st.prec)} · ${esc(st.node || "")}</span>`).join("→ ")}</td><td>${esc(r.built_by)}</td><td style="white-space:normal">${ls.join(", ")}</td></tr>`;
+  }).join("") : `<tr><td colspan="4" class="muted">no pipeline yet: the first leader drawn recruits workers</td></tr>`)
+    + (s.hardware && s.hardware.gpu ? `<tr><td>owner</td><td><span class="pill">${esc(s.hardware.gpu)} · whole model · PoTS replays only</span></td><td></td><td></td></tr>` : "");
+  const pool = LS.workers || [];
+  $("#pr-pool-sub").textContent = `· ${pool.length} worker(s) registered, ${pool.filter((w) => w.a == null).length} idle`;
+  $("#pr-pool").innerHTML = `<tr><th>Worker</th><th>GPU</th><th>Memory</th><th>Can run</th><th>Holds</th></tr>` + pool.map((w) =>
+    `<tr><td>${esc(w.name)}</td><td>${esc(w.gpu)}</td><td>${fmt.bytes(w.mem)}</td><td>${esc(w.cap)}</td><td>${w.a == null ? statusHtml("waiting", "idle") : statusHtml("ready", `[${w.a},${w.b}) ${esc(w.prec)}`)}</td></tr>`).join("");
+  // trust
+  const maxW = 1;
+  $("#pr-trust").innerHTML = `<tr><th>Leader</th><th>Route</th><th>W</th><th>Led</th><th>Rejections</th><th>Status</th></tr>` + (s.trust || []).map((x) =>
+    `<tr><td>${esc(x.id)}</td><td>${x.route ?? ""}</td><td><span class="mini"><i style="width:${(100 * x.W / maxW).toFixed(0)}%"></i></span> ${x.W.toFixed(3)}</td><td>${x.leads}</td><td>${x.rejections}</td><td>${x.excluded ? statusHtml("banned", "excluded") : statusHtml("ready", "admitted")}</td></tr>`).join("");
+  // calibration
+  const cal = p.calibration;
+  if (cal) {
+    $("#pr-cal-sub").textContent = `· ${cal.separable ? "threshold " + Number(cal.threshold).toPrecision(3) : "NOT separable"} · κ ${cal.kappa != null ? cal.kappa.toFixed(2) : "–"} · poison ${cal.poison_rows}/${cal.batch} rows`;
+    $("#pr-cal").innerHTML = `<tr><th>Route</th><th>State</th><th>Run</th><th>Distance</th><th>Step</th><th>Replay</th></tr>` + cal.routes.flatMap((r) => r.samples.map((x) =>
+      `<tr><td>${r.route}</td><td>${x.state}</td><td>${x.kind === "poisoned" ? statusHtml("dead", "poisoned") : statusHtml("ready", esc(x.kind))}</td><td>${x.identical ? "0 (identical)" : x.distance.toExponential(2)}${x.vs_first_run != null ? ` <small class="muted">vs 1st run ${x.vs_first_run.toExponential(1)}</small>` : ""}</td><td>${fmt.dur(x.step_s)}</td><td>${fmt.dur(x.replay_s)}</td></tr>`)).join("");
+  } else { $("#pr-cal-sub").textContent = "· not run yet"; $("#pr-cal").innerHTML = ""; }
+  // ledger
+  const V = { accept: statusHtml("ready", "accepted"), reject: statusHtml("dead", "rejected"), timeout: statusHtml("leaving", "timeout"), local: statusHtml("ready", "local"), cleaning: statusHtml("ready", "cleaning") };
+  $("#pr-ledger").innerHTML = `<tr><th>Step</th><th>Update</th><th>Leader</th><th>Route</th><th>Audited</th><th>Distance</th><th>Verdict</th><th>Loss</th><th>Time</th><th>Why</th></tr>` +
+    led.slice(-60).reverse().map((e) => `<tr><td>${e.t}</td><td>${e.D + 1}</td><td>${esc(e.leader)}</td><td>${e.route ?? ""}</td><td>${e.audited ? "PoTS" : ""}</td><td>${e.distance != null ? (e.distance === 0 ? "0" : e.distance.toExponential(2)) : ""}</td><td>${V[e.verdict] || esc(e.verdict)}</td><td>${e.loss != null ? e.loss.toFixed(3) : ""}</td><td>${fmt.dur(e.seconds)}</td><td style="white-space:normal;max-width:380px">${esc(e.why || "")}</td></tr>`).join("");
+  $("#pr-events").innerHTML = (s.events || []).slice().reverse().map((e) =>
+    `<div class="ev"><span class="k">${fmt.time(e[0])}</span><span>${statusHtml({ reject: "dead", exclude: "banned", timeout: "leaving", fallback: "leaving" }[e[1]] || "ready", esc(e[1]))}</span><span>${esc(e[2])}</span></div>`).join("");
+}
+function protoAxes(svg, X0, X1, Y0, Y1, m, ylog, yfmt) {
+  const W = svg.clientWidth || 500, H = svg.clientHeight || 220, ink = css("--text-secondary"), grid = css("--grid");
+  const X = (x) => m.l + (x - X0) / ((X1 - X0) || 1) * (W - m.l - m.r);
+  const ty = (y) => ylog ? Math.log10(Math.max(y, 1e-12)) : y;
+  const Y = (y) => H - m.b - (ty(y) - ty(Y0)) / ((ty(Y1) - ty(Y0)) || 1) * (H - m.t - m.b);
+  const yt = ylog ? (() => { const a = []; for (let e = Math.ceil(Math.log10(Y0)); e <= Math.floor(Math.log10(Y1)); e++) a.push(10 ** e); return a; })() : niceTicks(Y0, Y1, 4);
+  for (const t of yt) { el("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), stroke: grid }, svg); el("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end", fill: ink }, svg).textContent = yfmt(t); }
+  for (const t of niceTicks(X0, X1, 6).filter((t) => Number.isInteger(t))) el("text", { x: X(t), y: H - m.b + 16, "text-anchor": "middle", fill: ink }, svg).textContent = t;
+  el("text", { x: (W + m.l) / 2, y: H - 2, "text-anchor": "middle", fill: ink }, svg).textContent = "step";
+  return { X, Y, W, H };
+}
+function protoLoss(led) {
+  const svg = $("#pr-loss"); clear(svg);
+  const pts = led.filter((e) => e.loss != null && e.verdict !== "timeout");
+  if (!pts.length) return;
+  const ys = pts.map((e) => e.loss), lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * 0.08 || 0.1;
+  const m = { l: 44, r: 12, t: 10, b: 30 };
+  const { X, Y } = protoAxes(svg, Math.min(...pts.map((e) => e.t)), Math.max(...pts.map((e) => e.t), 1), lo - pad, hi + pad, m, false, (t) => t.toFixed(2));
+  const ok = pts.filter((e) => e.verdict !== "reject");
+  el("path", { d: ok.map((e, i) => (i ? "L" : "M") + X(e.t).toFixed(1) + "," + Y(e.loss).toFixed(1)).join(""), fill: "none", stroke: css("--s1"), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  for (const e of pts) {
+    const g = e.verdict === "reject"
+      ? el("text", { x: X(e.t), y: Y(e.loss) + 4, "text-anchor": "middle", style: `fill:${css("--critical")};font-size:12px;font-weight:600` }, svg)
+      : el("circle", { cx: X(e.t), cy: Y(e.loss), r: ok.length > 80 ? 2 : 3.5, fill: css("--s1"), stroke: css("--surface-1"), "stroke-width": 1.5 }, svg);
+    if (e.verdict === "reject") g.textContent = "✕";
+    const hit = el("circle", { cx: X(e.t), cy: Y(e.loss), r: 9, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (ev) => showTip(`step <b>${e.t}</b> · ${esc(e.leader)}<br>loss <b>${e.loss.toFixed(4)}</b> · ${esc(e.verdict)}${e.audited ? " · audited" : ""}`, ev));
+    hit.addEventListener("mouseleave", hideTip);
+  }
+}
+function protoDist(led, thr) {
+  const svg = $("#pr-dist"); clear(svg);
+  const pts = led.filter((e) => e.audited && e.distance != null);
+  $("#pr-dist-leg").innerHTML = `<span><span style="color:var(--good)">●</span>passed</span><span><span style="color:var(--critical)">✕</span>rejected</span><span><span style="color:var(--good)">▲</span>identical (distance 0)</span>`;
+  if (!pts.length && !thr) return;
+  const pos = pts.map((e) => e.distance).filter((d) => d > 0).concat(thr ? [thr] : []);
+  const lo = Math.min(...pos) / 3, hi = Math.max(...pos) * 3;
+  const m = { l: 52, r: 12, t: 10, b: 30 };
+  const ts = pts.map((e) => e.t);
+  const { X, Y, W } = protoAxes(svg, ts.length ? Math.min(...ts) : 0, ts.length ? Math.max(...ts, 1) : 1, lo, hi, m, true, (t) => t.toExponential(0));
+  if (thr) { el("line", { x1: m.l, x2: W - m.r, y1: Y(thr), y2: Y(thr), stroke: css("--text-secondary"), "stroke-dasharray": "4 4" }, svg); el("text", { x: W - m.r, y: Y(thr) - 4, "text-anchor": "end", fill: css("--text-secondary") }, svg).textContent = "threshold " + thr.toExponential(1); }
+  for (const e of pts) {
+    const y = e.distance > 0 ? Y(e.distance) : Y(lo) - 2, x = X(e.t);
+    let g;
+    if (e.verdict === "reject") { g = el("text", { x, y: y + 4, "text-anchor": "middle", style: `fill:${css("--critical")};font-size:12px;font-weight:600` }, svg); g.textContent = "✕"; }
+    else if (e.distance === 0) el("path", { d: `M${x},${y - 5}L${x + 5},${y + 4}L${x - 5},${y + 4}Z`, fill: css("--good") }, svg);
+    else el("circle", { cx: x, cy: y, r: 4, fill: css("--good"), stroke: css("--surface-1"), "stroke-width": 1.5 }, svg);
+    const hit = el("circle", { cx: x, cy: y, r: 9, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (ev) => showTip(`step <b>${e.t}</b> · ${esc(e.leader)}<br>distance <b>${e.distance === 0 ? "0 (identical)" : e.distance.toExponential(3)}</b><br>${esc(e.why || "")}`, ev));
+    hit.addEventListener("mouseleave", hideTip);
+  }
+}
+function renderAxPipe(p) {
+  const s = p.state, L = p.leaders || {};
+  if (!s) { $("#ap-what").textContent = "Owner not started"; return; }
+  protoStatus(s);
+  const c = s.current, pr = L.progress, now = Date.now() / 1000;
+  const live = c && pr && pr.leader === c.leader && pr.t >= c.since - 1 && !/replay/.test(c.what) ? pr : null;
+  const replaying = c && /replay/.test(c.what);
+  const runPipe = L.trace && L.trace.leader === (c && c.leader) && L.trace.pipeline != null ? L.trace.pipeline : (c && c.route);
+  $("#ap-what").textContent = c ? (replaying ? `Step ${c.t}: the owner replays (PoTS)` : L.mode === "random" ? `Step ${c.t}: ${c.leader} ${L.note ? "draws its random route" : "runs it on its random route"}` : `Step ${c.t}: ${c.leader} runs it on pipeline ${runPipe}`) : (s.phase === "training" ? "Between steps" : s.phase);
+  $("#ap-sub").textContent = c ? `${c.what} · for ${fmt.dur(now - c.since)}` : (s.phase_msg || "");
+  $("#ap-bar").style.width = live ? `${(100 * live.done / live.total).toFixed(1)}%` : (replaying ? "100%" : "0%");
+  const led = p.ledger || [], steps = led.filter((e) => e.step_s);
+  const last = steps.slice(-10), avg = last.length ? last.reduce((a, e) => a + e.step_s, 0) / last.length : null;
+  const tokens = s.B && p.plan ? s.B * (p.plan.T || 2048) : null;
+  const fig = (l, v, sub) => `<div class="fig"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  $("#ap-figs").innerHTML = [
+    fig("Micro-batches", live ? `${live.done}<small> / ${live.total}</small>` : "–", live ? `${s.B} sequences per step` : ""),
+    L.mode === "random" ? fig("Routes", "random", `drawn by each leader · ${(L.workers || []).length} workers registered`)
+      : fig("Pipelines", `${(L.pipelines || []).length}`, `${(L.workers || []).filter((w) => w.a != null).length} of ${(L.workers || []).length} workers recruited`),
+    fig("Step on the pipeline", avg ? fmt.dur(avg) : "–", avg && tokens ? `${fmt.n(tokens / avg, 0)} tokens/s` : "mean of the last 10"),
+    fig("Owner replay", (() => { const r = led.filter((e) => e.replay_s).slice(-10); return r.length ? fmt.dur(r.reduce((a, e) => a + e.replay_s, 0) / r.length) : "–"; })(), s.hardware ? esc(s.hardware.gpu) : ""),
+  ].join("");
+  const pipes = L.pipelines || [];
+  $("#ap-pipes").innerHTML = pipes.map((pp) => {
+    const active = c && runPipe === pp.id && !replaying;
+    const users = (s.trust || []).filter((x) => x.route === pp.id).map((x) => x.id);
+    const U = pp.stages[pp.stages.length - 1].b;
+    const head = L.mode === "random"
+      ? `Route of step ${pp.id} <span class="muted">· drawn at random by ${esc(pp.built_by)} when the owner chose it · ${fmt.dur(now - pp.t)} ago · loading ${fmt.dur(pp.load_s || 0)} (${pp.kept || 0} of ${pp.stages.length} workers already held their units)${active ? ` · <b>running step ${c.t}</b>` : ""}</span>`
+      : `Pipeline ${pp.id} <span class="muted">· built by ${esc(pp.built_by)} ${fmt.dur(now - pp.t)} ago · used by ${users.join(", ")}${active ? ` · <b>running step ${c.t} for ${esc(c.leader)}</b>` : ""}</span>`;
+    return `<section class="card"><h2>${head}</h2><div class="flow">` +
+      pp.stages.map((st, k) => (k ? `<div class="link-arrow"><span class="ar">→</span>bf16</div>` : "") +
+        `<div class="stage${active ? " live" : ""}" style="--u:${st.b - st.a}"><div class="stage-h"><b>Stage ${k + 1}</b><span class="tag">${esc(st.prec)}</span></div>` +
+        `<div class="stage-r">units ${st.a}–${st.b - 1} of ${U} · ${st.a === 0 ? "embedding + " : ""}${Math.max(0, Math.min(st.b, U - 1) - Math.max(st.a, 1))} layers${st.b === U ? " + head" : ""}</div>` +
+        `<div class="stage-ms">${esc(st.gpu)}</div><div class="stage-r">${esc(st.node || "")} · ${esc(st.worker || "")}</div>` +
+        (active && live ? `<div class="bar" style="margin-top:auto"><i style="width:${(100 * live.done / live.total).toFixed(0)}%"></i></div>` : "") + `</div>`).join("") +
+      `</div></section>`;
+  }).join("") + (s.hardware ? `<section class="card"><h2>Owner <span class="muted">· the whole model, for PoTS replays only${replaying ? ` · <b>replaying step ${c.t}</b>` : ""}</span></h2><div class="flow"><div class="stage ownerbox${replaying ? " live" : ""}" style="--u:1"><div class="stage-h"><b>${esc(s.hardware.gpu)}</b><span class="tag">PoTS · head</span></div><div class="stage-r">${esc(s.hardware.host || "")} · replays an audited step with the leader's cut points and precision, then compares the head adapters</div></div></div></section>` : "");
+  if (!pipes.length) $("#ap-pipes").innerHTML = `<section class="card muted">No pipeline yet: the first leader drawn recruits workers.</section>` + $("#ap-pipes").innerHTML;
+  // durations chart
+  const svg = $("#ap-dur"); clear(svg);
+  if (steps.length) {
+    const m = { l: 44, r: 12, t: 10, b: 30 };
+    const ys = steps.map((e) => e.seconds || e.step_s);
+    const { X, Y } = protoAxes(svg, Math.min(...steps.map((e) => e.t)), Math.max(...steps.map((e) => e.t), 1), 0, Math.max(...ys) * 1.1, m, false, (t) => t.toFixed(0));
+    el("path", { d: steps.map((e, i) => (i ? "L" : "M") + X(e.t).toFixed(1) + "," + Y(e.step_s).toFixed(1)).join(""), fill: "none", stroke: css("--s1"), "stroke-width": 2 }, svg);
+    for (const e of steps) {
+      const y = Y(e.seconds || e.step_s);
+      if (e.audited) el("path", { d: `M${X(e.t)},${y - 5}L${X(e.t) + 5},${y}L${X(e.t)},${y + 5}L${X(e.t) - 5},${y}Z`, fill: css("--s2") }, svg);
+      el("circle", { cx: X(e.t), cy: Y(e.step_s), r: 3, fill: css("--s1"), stroke: css("--surface-1"), "stroke-width": 1.5 }, svg);
+      const hit = el("circle", { cx: X(e.t), cy: Y(e.step_s), r: 9, fill: "transparent" }, svg);
+      hit.addEventListener("mousemove", (ev) => showTip(`step <b>${e.t}</b> · ${esc(e.leader)} · pipeline ${e.route}<br>on the pipeline <b>${fmt.dur(e.step_s)}</b>${e.replay_s ? `<br>owner replay <b>${fmt.dur(e.replay_s)}</b>` : ""}<br>total ${fmt.dur(e.seconds)}`, ev));
+      hit.addEventListener("mouseleave", hideTip);
+    }
+  }
+  const pool = L.workers || [];
+  $("#ap-pool-sub").textContent = `· ${pool.length} registered, ${pool.filter((w) => w.a == null).length} idle`;
+  $("#ap-pool").innerHTML = `<tr><th>Worker</th><th>GPU</th><th>Memory</th><th>Can run</th><th>Holds</th></tr>` + pool.map((w) =>
+    `<tr><td>${esc(w.name)}</td><td>${esc(w.gpu)}</td><td>${fmt.bytes(w.mem)}</td><td>${esc(w.cap)}</td><td>${w.a == null ? statusHtml("waiting", "idle") : statusHtml("ready", `[${w.a},${w.b}) ${esc(w.prec)}`)}</td></tr>`).join("");
+  $("#badge-axpipe").textContent = pipes.length || "";
+  renderInside(L);
+}
+
+function renderInside(L) {
+  if (window.__proto && !("leaders" in window.__proto)) {
+    $("#ap-in-sub").innerHTML = "· <b>the dashboard server is outdated: stop it (Ctrl-C) and start it again</b> to see the stages live";
+    return;
+  }
+  const live = L.trace && !(L.trace.ev.filter((e) => e[2] === "A").length >= L.trace.stages.length);
+  const tr = L.trace || L.last_trace;
+  if (!tr) { $("#ap-in-sub").textContent = "· no step yet"; $("#ap-in-flow").innerHTML = ""; clear($("#ap-gantt")); return; }
+  const now = live ? (L.now - tr.t0) + (Date.now() / 1000 - window.__protoAt) : Math.max(0, ...tr.ev.map((e) => e[4]));
+  const S = tr.stages, N = tr.n_mb;
+  $("#ap-in-sub").textContent = `· step ${tr.t}${tr.kind === "calibration" ? " (calibration)" : ""} · ${tr.leader} on ${L.mode === "random" ? "its random route" : `pipeline ${tr.pipeline ?? "?"}`} · ${live ? `running for ${fmt.dur(now)}` : `finished in ${fmt.dur(now)} (last step)`}`;
+  const name = { F: "forward", L: "forward + loss + backward", B: "backward", A: "update" };
+  // a stage computes one call at a time: a call waits in its queue until the previous one ends
+  const exec = {};                                       // stage -> calls with x (compute start)
+  S.forEach((s, k) => {
+    const calls = tr.ev.filter((e) => e[0] === k).map((e) => ({ k, mb: e[1], kind: e[2], a: e[3], b: e[4] })).sort((p, q) => p.b - q.b);
+    let prev = 0;
+    for (const c of calls) { c.x = Math.max(c.a, prev); prev = c.b; }
+    const open = Object.entries(tr.open || {}).filter(([key]) => +key.split("/")[0] === k)
+      .map(([key, t]) => { const [, mb, kind] = key.split("/"); return { k, mb: +mb, kind, a: t, b: now, open: true }; }).sort((p, q) => p.a - q.a);
+    open.forEach((c, i) => { c.x = i === 0 ? Math.max(c.a, prev) : now; c.queued = i > 0; });
+    exec[k] = calls.concat(open);
+  });
+  const st = S.map((s, k) => {
+    const ev = tr.ev.filter((e) => e[0] === k), fw = ev.filter((e) => e[2] === "F" || e[2] === "L"), bw = ev.filter((e) => e[2] === "B" || e[2] === "L");
+    const open = exec[k].filter((c) => c.open).map((c) => ({ mb: c.mb, kind: c.kind, t: c.a, queued: c.queued }));
+    const busy = exec[k].reduce((a, c) => a + Math.max(0, c.b - c.x), 0);
+    const avg = (kd) => { const a = exec[k].filter((c) => !c.open && kd.includes(c.kind)); return a.length ? a.reduce((x, c) => x + c.b - c.x, 0) / a.length : null; };
+    return { s, k, ev, fw, bw, open, busy, af: avg("F"), ab: avg("B"), al: avg("L"),
+      fdone: new Set(fw.map((e) => e[1])), bdone: new Set(bw.map((e) => e[1])) };
+  });
+  const last = S.length - 1;
+  const ms = (x) => x == null ? "–" : x < 1 ? `${(x * 1000).toFixed(0)} ms` : `${x.toFixed(2)} s`;
+  $("#ap-in-flow").innerHTML = st.map((x) => {
+    const running = new Set(x.open.filter((o) => !o.queued).map((o) => o.mb));
+    const byKind = {};
+    for (const o of x.open) (byKind[o.kind] = byKind[o.kind] || []).push(o);
+    const nowTxt = x.open.length ? Object.entries(byKind).map(([kd, os]) => kd === "A" ? `<b>applying the update</b>` :
+      (() => { const r = os.filter((o) => !o.queued), q = os.filter((o) => o.queued);
+        return `<b>${name[kd]}</b>${r.length ? ` · micro-batch ${r.map((o) => o.mb).join(", ")}` : ""}${q.length ? ` <span class="muted">· ${q.length} queued (${q.map((o) => o.mb).join(", ")})</span>` : ""}`; })()).join("<br>")
+      : (live ? `<span class="muted">waiting for activations / gradients</span>` : `<span class="muted">done</span>`);
+    let link = "";
+    if (x.k < last) {
+      const nxt = st[x.k + 1];
+      const actIn = [...x.fdone].filter((m) => !nxt.fdone.has(m) && !running.has(m)).length;
+      const grIn = [...nxt.bdone].filter((m) => !x.bdone.has(m)).length;
+      link = `<div class="ax-link"><span class="ar">→</span>activations<br>${x.fdone.size} sent<span class="ar">←</span>gradients<br>${nxt.k === last ? nxt.bdone.size : nxt.bdone.size} back</div>`;
+    }
+    const dots = Array.from({ length: N }, (_, m) => `<i class="ax-mb${x.bdone.has(m) ? " b" : x.fdone.has(m) ? " f" : ""}${running.has(m) ? " run" : ""}" data-k="${x.k}" data-mb="${m}"></i>`).join("");
+    const u = x.s.b - x.s.a;
+    return `<div class="stage${x.open.length ? " live" : ""}" style="--u:${u}"><div class="stage-h"><b>Stage ${x.k + 1}</b><span class="tag">${esc(x.s.prec || "")}</span></div>` +
+      `<div class="stage-r">${esc(x.s.gpu || "")} · ${esc(x.s.worker || "")}<br>units ${x.s.a}–${x.s.b - 1}${x.k === last ? " (head + loss)" : x.k === 0 ? " (embedding)" : ""}</div>` +
+      `<div class="ax-now">${nowTxt}</div>` +
+      `<div class="ax-st"><span>forward<b>${x.fdone.size}/${N}</b></span><span>backward<b>${x.bdone.size}/${N}</b></span>` +
+      (x.k === last ? `<span>per micro-batch<b>${ms(x.al)}</b></span>` : `<span>forward / mb<b>${ms(x.af)}</b></span><span>backward / mb<b>${ms(x.ab)}</b></span>`) +
+      `<span>busy<b>${now > 0 ? Math.min(100, 100 * x.busy / now).toFixed(0) : 0}%</b></span></div>` +
+      `<div class="ax-mbs">${dots}</div></div>` + link;
+  }).join("");
+  // timeline (Gantt): one row per stage
+  const svg = $("#ap-gantt"); clear(svg);
+  const W = svg.clientWidth || 900, m = { l: 74, r: 12, t: 6, b: 24 }, rowH = 26, H = m.t + m.b + rowH * S.length;
+  svg.setAttribute("height", H);
+  const T1 = Math.max(now, 1), X = (t) => m.l + (W - m.l - m.r) * t / T1;
+  const ink = css("--text-secondary"), grid = css("--grid");
+  const col = { F: css("--s1"), L: css("--s3"), B: css("--s2"), A: css("--s4") };
+  const nt = Math.max(2, Math.floor((W - m.l) / 90)), step = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300].find((v) => T1 / v <= nt) || 600;
+  for (let t = 0; t <= T1; t += step) {
+    el("line", { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, stroke: grid }, svg);
+    el("text", { x: X(t), y: H - 8, fill: ink, "font-size": 11, "text-anchor": "middle" }, svg).textContent = `${t}s`;
+  }
+  S.forEach((s, k) => el("text", { x: 4, y: m.t + rowH * k + rowH / 2 + 4, fill: ink, "font-size": 12 }, svg).textContent = `Stage ${k + 1}`);
+  for (const bl of Object.values(exec).flat()) {
+    if (bl.queued) continue;
+    const x = X(bl.x), w = Math.max(1.5, X(bl.b) - x - 1), y = m.t + rowH * bl.k + (bl.kind === "B" ? rowH / 2 : 3);
+    const h = bl.kind === "B" || bl.kind === "F" ? rowH / 2 - 3 : rowH - 6;
+    const r = el("rect", { x, y, width: w, height: h, rx: 2, fill: col[bl.kind] || ink, opacity: bl.open ? 0.6 : 1 }, svg);
+    const wait = bl.x - bl.a;
+    r.addEventListener("mousemove", (ev) => showTip(`stage ${bl.k + 1} · <b>${name[bl.kind]}</b>${bl.mb >= 0 ? ` · micro-batch ${bl.mb}` : ""}<br>computes ${bl.x.toFixed(2)} s → ${bl.open ? "now" : bl.b.toFixed(2) + " s"} · <b>${ms(bl.b - bl.x)}</b>${wait > 0.005 ? `<br>waited ${ms(wait)} in the stage's queue` : ""}<br><span class="muted">includes the transfer of activations / gradients</span>`, ev));
+    r.addEventListener("mouseleave", hideTip);
+  }
+  if (live) el("line", { x1: X(now), x2: X(now), y1: m.t, y2: H - m.b, stroke: css("--text-primary"), "stroke-dasharray": "3 3" }, svg);
+}
+protoTick();
+fetch("api/axiom/config", { cache: "no-store" }).then((r) => r.json()).then((r) => cfgSavedLine(r.saved)).catch(() => {});
+route();
+
+</script>
+</body>
+</html>
