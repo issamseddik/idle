@@ -7,7 +7,7 @@ stages of the leaders' routes) run on whatever GPUs are free, each in its own pr
 fp32 on Pascal/Volta), which the commitment states and the replay emulates.
 
 Before training:
-  1. calibration: on every route, honest and poisoned steps from two states, replayed on the owner's GPU;
+  1. calibration: one honest and one poisoned step, replayed on the owner's GPU (--full-calibration: more);
      the gap between the honest and the poisoned distances sets the PoTS threshold, the timings set kappa;
      both go into the Configuration (which clears its approval);
   2. the owner waits for the Configuration page's Approve (GO only); v, K, b, S, Sr, U come from it.
@@ -146,6 +146,8 @@ class Owner:
         self.stop = threading.Event()
         self.t_start = time.time()
         self.state_lock = threading.Lock()
+        self.gpu = threading.Lock()                          # the replayer does one thing at a time
+        self.eval_every, self.eval_rows, self.eval_queue, self.eval_thread = 0, 32, [], None
 
         def beat():                          # the Protocol page sees the owner alive during long steps
             while not self.stop.wait(15):
@@ -370,12 +372,58 @@ class Owner:
             return "root_out is not the Merkle root of the unit hashes"
         return None
 
+    @staticmethod
+    def clean_losses(x):
+        """The leader's per-micro-batch losses (for the dashboard, not verified): finite numbers, or nothing."""
+        try:
+            x = [round(float(v), 4) for v in x[:4096]]
+            return x if all(np.isfinite(x)) else None
+        except (TypeError, ValueError):
+            return None
+
     def deliver(self, i, t, units, why):
         r, tens, _, _ = rpc(self.leaders[i], {"op": "deliver", "ident": i, "t": t, "units": units, "why": why},
                             timeout=self.timeout)
         return tens, {u: int(s) for u, s in r["steps"].items()}
 
-    def pots(self, theta, spec, route, committed, steps_c, hashes_c):
+    # ------------------------------------------------------ held-out loss --
+    def eval_request(self, D, root):
+        """Measure the held-out loss of the state after D accepted steps, in the background: the owner's devices are
+        idle while a leader trains the next step (an audit waits for a measure in progress)."""
+        if not self.eval_every or self.pots_scope != "head":
+            return
+        self.eval_queue.append((D, root))
+        if self.eval_thread is None or not self.eval_thread.is_alive():
+            self.eval_thread = threading.Thread(target=self._eval_loop, daemon=True)
+            self.eval_thread.start()
+
+    def _eval_loop(self):
+        while self.eval_queue:
+            D, root = self.eval_queue.pop(0)
+            try:
+                st, t0 = self.store.get(root), time.time()
+                data = E.load_data(self.data_dir, "test")
+                rows = list(range(min(self.eval_rows, data[0].shape[0])))         # always the same rows
+                with self.gpu:
+                    loss = self.replayer.eval_loss((st["tensors"], st["steps"]), rows, data)
+                with open(os.path.join(self.run_dir, "eval.jsonl"), "a") as fh:
+                    fh.write(json.dumps({"D": D, "loss": loss, "rows": len(rows), "t": time.time(),
+                                         "seconds": round(time.time() - t0, 1)}) + "\n")
+                log(f"held-out loss after {D} steps: {loss:.4f} ({len(rows)} rows, {time.time() - t0:.0f} s)")
+            except Exception as e:  # noqa: BLE001 (a measure for the dashboard never stops the training)
+                log(f"held-out loss after {D} steps failed: {e}")
+
+    def evaluated(self):
+        try:
+            return {json.loads(x)["D"] for x in open(os.path.join(self.run_dir, "eval.jsonl")) if x.endswith("\n")}
+        except (OSError, json.JSONDecodeError, KeyError):
+            return set()
+
+    def pots(self, *a):
+        with self.gpu:
+            return self._pots(*a)
+
+    def _pots(self, theta, spec, route, committed, steps_c, hashes_c):
         """Replay step t on the owner's devices and compare. Head scope (the paper): the whole model and batch,
         the head adapters compared; full scope: every LoRA unit. -> (passed, distance, seconds, why, worst unit)"""
         if self.pots_scope == "head":
@@ -423,7 +471,7 @@ class Owner:
         self.counts["steps"] += 1
         t0 = time.time()
         entry = {"t": self.t, "D": self.D, "leader": i, "route": self.leader_route.get(i), "root_in": self.root,
-                 "t0": t0, "lr": spec["lr"]}
+                 "t0": t0, "lr": spec["lr"], "kind": kind}
         self.current = {"t": self.t, "D": self.D, "leader": i, "route": self.leader_route.get(i), "since": t0,
                         "what": "the leader runs the step on its route"}
         self.write_state()
@@ -446,7 +494,7 @@ class Owner:
         audited = force_audit or self.rand.random() < self.v        # drawn AFTER the commitment arrived
         entry.update(audited=audited, root_out=c.get("root_out"), cuts=c.get("cuts"), loss=c.get("loss"),
                      step_s=c.get("seconds"), precs=[s.get("prec") for s in c.get("route", [])],
-                     gpus=[s.get("gpu") for s in c.get("route", [])])
+                     gpus=[s.get("gpu") for s in c.get("route", [])], mb_loss=self.clean_losses(c.get("mb_loss")))
         ok, why, tens = False, "", None
         if bad:
             self.counts["bad_commit"] += 1
@@ -480,6 +528,8 @@ class Owner:
             else:
                 self.D += 1
                 self.counts["accepted"] += 1
+                if self.eval_every > 0 and (self.D % self.eval_every == 0 or self.D == self.U):
+                    self.eval_request(self.D, self.root)
             self.hist.append(("accept", i))
             entry.update(verdict="accept", why=why, kind=kind)
         else:
@@ -675,6 +725,10 @@ class Owner:
         self.phase, self.phase_msg = "training", ""
         cal = self.calibration() or {}
         known = {tuple(x) for x in cal.get("signature", [])}
+        if self.eval_every < 0:                    # automatic: about 20 measures over the run, at least every 10 steps
+            self.eval_every = min(10, max(1, round(self.U / 20)))
+        if 0 not in self.evaluated():
+            self.eval_request(0, self.root0)
         while self.D < self.U and not self.stop.is_set():
             i = self.draw_leader()
             if i is None:                          # the owner trains nothing itself: it stops and says why
@@ -701,6 +755,12 @@ class Owner:
             self.write_state()
         del known
         if self.D >= self.U and self.cleaned >= self.b:
+            if self.eval_thread is not None and self.eval_thread.is_alive():
+                self.phase_msg = "measuring the final held-out loss"
+                self.write_state()
+                self.eval_thread.join(1800)
+            if self.eval_queue and not self.eval_thread.is_alive():
+                self._eval_loop()                            # a request that came as the thread was ending
             final = self.store.get(self.root)
             torch.save(final, os.path.join(self.run_dir, "final_adapters.pt"))
             self.event("done", f"{self.D} accepted updates, {self.counts['rejections']} rejections, "
@@ -734,9 +794,14 @@ def main():
     ap.add_argument("--calib-states", type=int, default=2)
     ap.add_argument("--calib-pipelines", type=int, default=0, help="calibrate only the first N pipelines (0 = all)")
     ap.add_argument("--no-calib-repeat", action="store_true", help="skip the honest repeat step")
-    ap.add_argument("--quick-calibration", action="store_true",
-                    help="2 steps: one honest and one poisoned on pipeline 0, from the current state")
+    ap.add_argument("--full-calibration", action="store_true",
+                    help="every pipeline, --calib-states states and an honest repeat, instead of the default: "
+                         "one honest and one poisoned step")
+    ap.add_argument("--quick-calibration", action="store_true", help="the default now; kept for old commands")
     ap.add_argument("--stage-prec", default="auto", help="the workers' precision (what the replay must load)")
+    ap.add_argument("--eval-every", type=int, default=-1,
+                    help="measure the held-out loss every N accepted steps (default: about 20 times per run; 0: never)")
+    ap.add_argument("--eval-rows", type=int, default=32, help="held-out examples used (the first of test_*.npy)")
     ap.add_argument("--recalibrate", action="store_true")
     ap.add_argument("--threshold", type=float, default=None,
                     help="PoTS threshold; must equal the approved config's (default: it)")
@@ -752,6 +817,8 @@ def main():
     owner = Owner(args.run_dir, threshold=args.threshold, replay_device=dev0, devices=devices, pots=args.pots,
                   replay_threads=args.replay_threads or None, timeout=args.timeout, U_override=args.U or None,
                   inflight=args.inflight)
+    has_test = os.path.exists(os.path.join(owner.data_dir, "test_tok.npy"))
+    owner.eval_every, owner.eval_rows = (args.eval_every if has_test else 0), args.eval_rows
     if torch.cuda.is_available():
         names = [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
         owner.hardware = {"gpu": f"{len(names)} x {names[0]}" if len(set(names)) == 1 else ", ".join(names),
@@ -772,7 +839,7 @@ def main():
         owner.event("note", f"{doc['malicious']} malicious leader identities (experiment): their unaudited "
                             f"poisoned steps are accepted")
     if args.recalibrate or not owner.calibration_valid():
-        if args.quick_calibration:
+        if not args.full_calibration:            # one honest and one poisoned step
             args.calib_states, args.no_calib_repeat, args.calib_pipelines = 1, True, 1
         owner.calibrate(owner.leader_route, rho=args.calib_rho, states=args.calib_states,
                         repeat=not args.no_calib_repeat, max_pipelines=args.calib_pipelines)

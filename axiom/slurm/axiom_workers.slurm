@@ -16,14 +16,16 @@ T=$(( ${SLURM_CPUS_PER_TASK:-4} / N )); [ "$T" -lt 1 ] && T=1
 H=$(hostname -s)
 echo "worker job $SLURM_JOB_ID on $H: $N idle worker(s)"
 nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader
-PIDS=()
+PIDS=(); FILES=()
 for i in "${!GPUS[@]}"; do
   F="$RUN_DIR/workers/$H-g${GPUS[$i]}.addr"
-  rm -f "$F"
+  # another job of this run on the same node may have registered the same GPU number (each job counts from 0)
+  [ -e "$F" ] && F="$RUN_DIR/workers/$H-j$SLURM_JOB_ID-g${GPUS[$i]}.addr"
+  FILES+=("$F")
   CUDA_VISIBLE_DEVICES=${GPUS[$i]} python3 axiom/stage.py --model-dir "$MODEL_DIR" --hparams "$HPARAMS" \
       --threads "$T" --addr-file "$F" > >(sed -u "s/^/[g${GPUS[$i]}] /") 2>&1 &
   PIDS+=($!)
 done
-trap 'kill ${PIDS[*]} 2>/dev/null; rm -f $RUN_DIR/workers/$H-g*.addr' TERM USR1 EXIT
+trap 'kill ${PIDS[*]} 2>/dev/null; rm -f "${FILES[@]}"' TERM USR1 EXIT
 for p in "${PIDS[@]}"; do while kill -0 "$p" 2>/dev/null; do wait "$p"; done; done
 echo "workers of job $SLURM_JOB_ID exited"

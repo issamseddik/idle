@@ -19,6 +19,7 @@ file lock, so two processes never submit for the same free GPUs.
 """
 from __future__ import annotations
 
+import argparse
 import fcntl
 import hmac
 import json
@@ -279,6 +280,10 @@ class Control:
         gen None = rescue: the workers join the current pipeline at once (no SWARM_GEN)."""
         st = self._read()
         args = self.args_from(st)
+        if os.path.exists(os.path.join(self.run_dir, "axiom_config.json")):
+            if gen != "manual":
+                return [("error", "an Axiom run only takes computers by hand (Include)")]
+            return self.include_axiom(args, nodes)
         msgs, ids = [], []
         label = "rescue" if gen is None else "include" if gen == "manual" else f"generation {gen}"
         with self._locked():
@@ -306,6 +311,35 @@ class Control:
             else:
                 st.setdefault("gens", {})[key] = ids
         self.update(rec)
+        return msgs
+
+    def include_axiom(self, args, nodes):
+        """Include in an Axiom run: one more job of idle workers on the node. The leaders scan the registered
+        workers at every step, so the next random routes can use them."""
+        import launch
+        msgs = []
+        plan_path = os.path.join(self.run_dir, "plan.json")
+        if not os.path.exists(plan_path) or not launch.jobs_of(self.run):
+            return [("error", f"include: {self.run} is not running: start it first")]
+        with self._locked():
+            inv = scout.nodes()
+            gfree = {g["node"]: g for g in scout.free_gpus(args, inv=inv, jobs=[])}
+            for node, spec in nodes.items():
+                g = gfree.get(node)
+                if spec.get("kind") == "cpu" or not g:
+                    msgs.append(("error", f"include: {node} " + ("has no GPU" if spec.get("kind") == "cpu" else "is no longer free")))
+                    continue
+                ram = int(inv[node].get("freemem", 0) * 0.95)
+                k = min(int(spec["k"]), g["free"], ram // launch.WORKER_RAM_MB)
+                if k < 1:
+                    msgs.append(("error", f"include: not enough free memory on {node}"))
+                    continue
+                buf = StringIO()
+                a = argparse.Namespace(run=self.run, venv=args.venv, dry_run=False)
+                with redirect_stdout(buf):
+                    launch.submit_workers(a, self.run_dir, {"workers": [dict(g, k=k, job_mem_mb=min(g["mem_mb"] * k, ram))]})
+                msgs += [("rotate", f"include: {x.strip()}") for x in buf.getvalue().splitlines() if x.strip()]
+        self._cluster_t = 0
         return msgs
 
     # -------------------------------------------------------------- cluster --
@@ -345,10 +379,12 @@ class Control:
         plan = scout.plan_jobs(args, self.run, everything, inv)
         eligible = {g["node"]: g for g in scout.free_gpus(args, inv=inv, jobs=everything)}
         cpu_nodes = scout.free_cpus(args, inv=inv, jobs=everything)
+        import launch
+        axiom = os.path.exists(os.path.join(self.run_dir, "axiom_config.json"))
         mine, asked = {}, {}
         for j in everything:
-            if j["name"].startswith("sw-") and j["name"].endswith("-w"):
-                if j["state"] == "RUNNING" and j["name"].startswith(f"sw-{self.run}-"):
+            if j["name"].startswith(("sw-", "ax-")) and j["name"].endswith(("-w", "-owner")):
+                if j["state"] == "RUNNING" and j["name"].startswith((f"sw-{self.run}-", f"ax-{self.run}-")):
                     mine[j["node"]] = mine.get(j["node"], 0) + max(1, j["gpus"])
                 elif j["state"] == "PENDING":
                     nd = j["req"] or j["node"]
@@ -360,10 +396,16 @@ class Control:
             bad = any(b in n["state"] for b in scout.BAD_STATES)
             why = ("node " + n["state"]) if bad else ("excluded GPU type" if any(
                 t.lower() in (n["gpu"] or "").lower() for t in (st.get("exclude_gpus") or [])) else
-                (f"{asked[n['node']]} GPU(s) already requested by a pending swarm job" if asked.get(n["node"]) else
+                (f"{asked[n['node']]} GPU(s) already requested by a waiting job" if asked.get(n["node"]) else
                  "no usable partition" if n["node"] not in eligible and n["total"] > n["used"] else ""))
             if not bad and n["node"] in args.skip_nodes:
                 why = "released from the dashboard (not re-taken for 2 h)"
+            if axiom and n["node"] in eligible:            # a worker also needs host memory, which often runs out before the GPUs
+                fit = int(n.get("freemem", 0) * 0.95) // launch.WORKER_RAM_MB
+                if fit < 1:
+                    eligible.pop(n["node"]); why = why or "GPUs free, but no memory left on this node"
+                else:
+                    eligible[n["node"]]["free"] = min(eligible[n["node"]]["free"], fit)
             nodes.append({"node": n["node"], "gpu": n["gpu"], "total": n["total"], "used": n["used"],
                           "free": max(0, n["total"] - n["used"]) if not bad else 0, "state": n["state"],
                           "partitions": [p for p in n["partitions"] if p not in scout.NEVER],
@@ -375,18 +417,20 @@ class Control:
         run_jobs = [{"id": j["id"], "state": j["state"], "node": j["node"] or j["req"], "gpus": j["gpus"],
                      "partition": j["partition"], "reason": j["reason"], "kind": j["name"].rsplit("-", 1)[-1],
                      "used": j.get("used"), "left": j.get("left")}
-                    for j in everything if j["name"].startswith(f"sw-{self.run}-")]
-        return {"available": True, "t": time.time(), "by": self.who, "nodes": nodes,
+                    for j in everything if j["name"].startswith((f"sw-{self.run}-", f"ax-{self.run}-"))]
+        run_gpus = plan["run_gpus"] + sum(j["gpus"] for j in everything if j["name"].startswith(f"ax-{self.run}-")
+                                          and j["state"] == "RUNNING")
+        return {"available": True, "axiom_include": True, "t": time.time(), "by": self.who, "nodes": nodes,
                 "budget": {"max_jobs": lim["max_jobs"], "max_submit": lim["max_submit"], "max_gpus": lim["max_gpus"],
                            "source": lim["source"], "running": b["running"], "pending": b["pending"],
                            "slots": b["slots"] if b["slots"] < 10 ** 5 else None,
                            "blocked": [{"id": j["id"], "name": j["name"], "reason": j["reason"]} for j in b["blocked"]]},
                 "plan": [{"node": g["node"], "gpu": g["gpu"], "k": k, "partition": g["partition"],
                           "limit_min": g["limit"]} for g, k in plan["picks"]],
-                "left": plan["left"], "run_gpus": plan["run_gpus"], "run_jobs": run_jobs,
+                "left": plan["left"], "run_gpus": run_gpus, "run_jobs": run_jobs,
                 "cpu_nodes": [{"node": c["node"], "cores": c["cores"], "mem_mb": c["mem_mb"], "partition": c["partition"]}
                               for c in cpu_nodes],
-                "other_jobs": sum(1 for j in everything if not j["name"].startswith(f"sw-{self.run}-"))}
+                "other_jobs": sum(1 for j in everything if not j["name"].startswith((f"sw-{self.run}-", f"ax-{self.run}-")))}
 
     # ------------------------------------------------------------------ api --
     def control_view(self):
@@ -415,7 +459,8 @@ class Control:
         """-> (code, dict) or None if the path is not ours."""
         if path.startswith("/api/axiom/"):            # Configuration page (axiom_config.py)
             from axiom_config import AxiomConfig
-            return AxiomConfig(self.run_dir).api(method, path, query, body, self.authorized(headers, query))
+            return AxiomConfig(self.run_dir).api(method, path, query, body, self.authorized(headers, query),
+                                                 guard=True)
         if path == "/api/cluster":
             return 200, self.cluster(refresh="refresh" in query)
         if path == "/api/control" and method == "GET":

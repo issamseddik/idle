@@ -36,8 +36,9 @@ def micro_batches(rows, mb_seqs):
     return [rows[i:i + mb_seqs] for i in range(0, len(rows), mb_seqs)]
 
 
-def run_step(route, data, spec, inflight=4, poison=None, shuffle_seed=None, timeout=600, progress=None, trace=None):
+def run_step(route, data, spec, inflight=4, poison=None, shuffle_seed=None, timeout=600, progress=None, trace=None, on_loss=None):
     """progress(done, total): called after every finished micro-batch (dashboards).
+    on_loss(mb, loss): the token-mean loss of a micro-batch, as soon as it is known.
     trace(stage, mb, kind, t_start, t_end): every stage call, kind F (forward), L (last stage: forward + loss +
     backward), B (backward), A (apply the update); mb = -1 for A."""
     t0 = time.time()
@@ -75,6 +76,8 @@ def run_step(route, data, spec, inflight=4, poison=None, shuffle_seed=None, time
         r, out, _, _ = call(len(route) - 1, i, "L", route[-1]["addr"], {"op": "fwd", "t": t, "mb": i, "T_step": T_step},
                             {"x": x, "pos": pos, "y": y, "m": m})
         losses[i] = (r["loss_sum"], r["n"])
+        if on_loss:
+            on_loss(i, r["loss_sum"] / max(1.0, r["n"]))
         g = out.get("g")
         for k in reversed(range(len(route) - 1)):
             r, out, _, _ = call(k, i, "B", route[k]["addr"], {"op": "bwd", "t": t, "mb": i}, {"g": g})
@@ -98,6 +101,7 @@ def run_step(route, data, spec, inflight=4, poison=None, shuffle_seed=None, time
         hashes.update(r["hashes"])
     return {
         "t": t, "loss": sum(v[0] for v in losses.values()) / max(1.0, T_step), "T_step": T_step,
+        "mb_loss": [round(losses[i][0] / max(1.0, losses[i][1]), 4) for i in range(len(mbs))],
         "root": E.merkle_root([hashes[str(u)] for u in range(U)]), "unit_hashes": hashes,
         "batch_digest": digest, "cuts": [s["b"] for s in route[:-1]],
         "route": [{k: s[k] for k in ("addr", "a", "b", "prec", "gpu") if k in s} for s in route],

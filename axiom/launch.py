@@ -13,7 +13,7 @@ CPU node's RAM) for its PoTS replays: the whole model and batch, the head adapte
 trains nothing itself. Every other free GPU becomes an idle WORKER; the leader the owner draws recruits workers
 into a pipeline covering the model and runs the step. A stage runs in bf16 on Ampere+ GPUs and in fp32 on older
 ones, which it commits to and the replay emulates; if the owner's devices cannot run bf16, every stage is fp32.
-The dashboard reads run_dir: python axiom/serve_dashboard.py --run-dir runs/<run>  (Protocol page).
+The dashboard reads run_dir: python axiom/serve_dashboard.py --run-dir runs/<run>  (Guarantee, Proving ground, Certificate).
 """
 from __future__ import annotations
 
@@ -204,9 +204,19 @@ def ensure_config(args, run_dir):
     from axiom_config import AxiomConfig
     import theory
     ac = AxiomConfig(run_dir)
-    if ac.saved():
-        return ac.saved()
-    inputs = dict(theory.DEFAULTS, n=args.identities, f=max(1, args.identities // 5), U="auto",
+    sv = ac.saved()
+    if sv:
+        n, f = int(sv["inputs"]["n"]), int(sv["inputs"]["f"])
+        if args.identities and args.identities != n:
+            raise SystemExit(f"--identities {args.identities}, but the configuration is for {n} participants: change it "
+                             "on the Configuration page (or drop --identities)")
+        if args.malicious > f:
+            raise SystemExit(f"--malicious {args.malicious}, but the configuration protects against at most {f} cheaters: "
+                             "raise 'how many might cheat' on the Configuration page")
+        args.identities = n
+        return sv
+    args.identities = args.identities or 10
+    inputs = dict(theory.DEFAULTS, n=args.identities, f=max(1, args.identities // 5, args.malicious), U="auto",
                   require_worthwhile=False)
     rec = {"model_dir": args.model_dir, "data_dir": args.data_dir, "hparams": args.hparams}
     code, doc = ac.api("POST", "/api/axiom/save", {}, json.dumps({"inputs": inputs, "recipe": rec}).encode(), True)
@@ -304,7 +314,7 @@ def cmd_start(args):
         json.dump(plan, open(os.path.join(rd, "plan.json"), "w"), indent=1)
     submit_workers(args, rd, plan)
     submit_owner(args, rd, plan)
-    print(f"\ndashboard: python axiom/serve_dashboard.py --run-dir {rd}   (then #protocol)")
+    print(f"\ndashboard: python axiom/serve_dashboard.py --run-dir {rd}   (1 Guarantee: start, 2 Proving ground: follow, 3 Certificate)")
 
 
 def cmd_owner(args):
@@ -321,6 +331,9 @@ def cmd_owner(args):
         if own["prec"] != "bf16":
             raise SystemExit("this capacity cannot replay the bf16 stages; wait for a bf16 GPU or restart the run")
     plan["owner"] = own
+    plan.pop("stopped", None)
+    if args.malicious > int(json.load(open(os.path.join(rd, "axiom_config.json")))["inputs"]["f"]):
+        raise SystemExit("--malicious is above the number of cheaters the configuration protects against")
     if args.malicious:
         plan.setdefault("opts", {})["malicious"] = args.malicious
     if args.owner_args:
@@ -353,6 +366,11 @@ def cmd_stop(args):
     ids = [j[0] for j in jobs_of(args.run)]
     if ids:
         subprocess.run(["scancel", *ids], check=False)
+    p = os.path.join(run_dir_of(args), "plan.json")
+    if os.path.exists(p):                                              # the Configuration page unlocks
+        plan = json.load(open(p))
+        plan["stopped"] = time.time()
+        json.dump(plan, open(p, "w"), indent=1)
     print(f"cancelled {len(ids)} job(s) of {args.run}")
 
 
@@ -415,7 +433,8 @@ def build_parser():
     ap.add_argument("--pipelines", type=int, default=2, help="pipelines leaders may build from the workers")
     ap.add_argument("--max-workers", type=int, default=16, help="max worker GPUs")
     ap.add_argument("--max-jobs", type=int, default=12, help="your max running jobs (owner + worker jobs)")
-    ap.add_argument("--identities", type=int, default=10, help="leader identities")
+    ap.add_argument("--identities", type=int, default=None,
+                    help="leader identities (default: the configuration's number of participants, else 10)")
     ap.add_argument("--malicious", type=int, default=0,
                     help="identities that poison their batches (experiment: unaudited poisoned steps ARE accepted)")
     ap.add_argument("--owner-args", default="", help="extra args for owner.py (e.g. '--U 50 --pots full')")

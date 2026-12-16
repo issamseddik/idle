@@ -206,6 +206,8 @@ class LeaderHost:
         self.truth = []                              # (t, ident, attacked): ground truth for the experiment log
         self.progress_hook = None                    # ident -> callback(done, total), for a co-located dashboard
         self.trace_hook = None                       # (ident, spec, route, cal) -> trace callback
+        self.loss_hook = None                        # (mb, loss) of the running step
+        self.trace_done = None                       # () : the traced step ended (or failed)
 
     def pipeline_of(self, ident):
         if self.rec and self.rec.mode == "random":
@@ -271,9 +273,14 @@ class LeaderHost:
                 n_poison = int(round(float(me.get("rho", 0.25)) * len(spec["rows"])))
             poison = poisoner(n_poison) if bad else None
             tr = self.trace_hook(ident, spec, route, cal) if self.trace_hook else None
-            res = L.run_step(route, self.data, spec, inflight=int(meta.get("inflight", 4)), poison=poison,
-                             timeout=float(meta.get("timeout", 3600)),
-                             progress=self.progress_hook(ident) if self.progress_hook else None, trace=tr)
+            try:
+                res = L.run_step(route, self.data, spec, inflight=int(meta.get("inflight", 4)), poison=poison,
+                                 timeout=float(meta.get("timeout", 3600)),
+                                 progress=self.progress_hook(ident) if self.progress_hook else None, trace=tr,
+                                 on_loss=self.loss_hook)
+            finally:
+                if self.trace_done:
+                    self.trace_done()
             if bad and cal is None:                            # lie: claim the prescribed batch
                 res["batch_digest"] = meta["prescribed_digest"]
             self.last[ident] = (spec["t"], route)
@@ -282,7 +289,7 @@ class LeaderHost:
             "t": spec["t"], "D": spec.get("D"), "leader": ident, "route": res["route"], "cuts": res["cuts"],
             "batch_digest": res["batch_digest"], "hparams_sha256": spec.get("hparams_sha256"), "lr": res["lr"],
             "n_mb": res["n_mb"], "root_in": meta["root_in"], "root_out": res["root"],
-            "unit_hashes": res["unit_hashes"], "loss": res["loss"], "incident": None, "seconds": res["seconds"],
+            "unit_hashes": res["unit_hashes"], "loss": res["loss"], "mb_loss": res["mb_loss"], "incident": None, "seconds": res["seconds"],
         }
         return {"ok": True, "commitment": ID.signed(me["key"], commit), "attacked": bad,
                 "pipeline": self.pipeline_of(ident)}, None
@@ -323,7 +330,7 @@ def main():
         if rec.trace is not None:
             rec.last_trace = rec.trace
         t0 = time.time()
-        tr = {"leader": ident, "t": int(spec["t"]), "kind": "calibration" if cal is not None else "train",
+        tr = {"leader": ident, "t": int(spec["t"]), "D": spec.get("D"), "kind": "calibration" if cal is not None else "train",
               "pipeline": int(spec["t"]) if rec.mode == "random" else
               next((k for k, p in rec.pipes.items() if p["route"] is route), None),
               "t0": t0, "n_mb": -(-len(spec["rows"]) // int(spec.get("mb_seqs", 1))),
@@ -341,6 +348,28 @@ def main():
                     tr["ev"].append([k, mb, kind, round(ts - t0, 3), round(te - t0, 3)])
         return cb
     host.trace_hook = trace_hook
+
+    def loss_hook(mb, loss):
+        with tlock:
+            rec.trace.setdefault("losses", {})[mb] = round(loss, 4)
+    host.loss_hook = loss_hook
+    tdir = os.path.join(args.run_dir, "traces")
+    os.makedirs(tdir, exist_ok=True)
+
+    def trace_done():               # keep every training step's pipeline and timeline for the dashboard (a few KB)
+        tr = rec.trace
+        if not tr or tr["kind"] != "train":
+            return
+        try:
+            with tlock:
+                doc = json.dumps(tr, default=str)
+            p = os.path.join(tdir, f"{tr['t']}.json")
+            with open(p + ".tmp", "w") as fh:
+                fh.write(doc)
+            os.replace(p + ".tmp", p)
+        except OSError as e:        # best effort: never fail a training step for its recording
+            log(f"trace: {e}")
+    host.trace_done = trace_done
     _, port = serve(0, host.handle)
     addr = f"{rpc_host()}:{port}"
     path = os.path.join(args.run_dir, "leaders.json")

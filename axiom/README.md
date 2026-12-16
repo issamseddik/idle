@@ -16,6 +16,25 @@ measured), and the **cleaning budget chosen by the math**. Full plan and status:
 | 5 | attacks, backdoor evaluation, cleaning steps, ablation | planned |
 | 6 | Audits / Trust graph / Backdoor pages | planned |
 
+## The dashboard and the certificate
+0. **Overview** (`#summary`): key numbers, the loss (per micro-batch, per step, held-out), the throughput
+   of the newest micro-batch (from the leaders' traces) and the re-check distances.
+   Micro-batch losses are `mb_loss` in the ledger (reported by the leader, not verified). The owner measures the held-out
+   loss on 32 test rows into `run_dir/eval.jsonl`, at most every 10 steps (`owner.py --eval-every N --eval-rows N`; 0: never).
+1. **Guarantee** (`#config`): what to train, who takes part, and the odds the certificate will promise.
+2. **Proving ground** (`#proving`): configuration, calibration, training, done; one square per step, green once accepted.
+   A square opens the step's computers and timeline, kept by the leaders in `run_dir/traces/<t>.json`.
+3. **Certificate** (`#certificate`): built by `certificate.py` from the run's records. It is issued only when every
+   condition holds (approved settings, calibration that catches simulated cheating, all steps done, re-checks at the
+   promised rate, no more than f participants caught, fewer than tau suspect steps, unbroken state chain, final adapters).
+
+`?expert=1` in the URL adds the theory's inputs, audit distances, trust weights and the ledger. A buyer checks with:
+
+    python axiom/certificate.py verify CERTIFICATE.html --ledger ledger.jsonl --adapters final_adapters.pt
+
+It is the owner's statement: no outside party signs it (identities use symmetric keys), it covers this training only (not
+the base model or the data), and tau = 12 comes from published results on a similar model.
+
 ## The protocol: owner and leaders (phase 3)
 
 | file | role |
@@ -75,7 +94,7 @@ with ε = 0 the math picks K = 1, so the first honest replay mismatch would excl
 ```
 python axiom/launch.py plan  --run ax1                # what it would take, nothing submitted
 python axiom/launch.py start --run ax1 [--malicious 1]
-python axiom/serve_dashboard.py --run-dir runs/ax1    # then #config (Approve) and #protocol (live)
+python axiom/serve_dashboard.py --run-dir runs/ax1    # then Guarantee (start), Proving ground (live), Certificate
 python axiom/launch.py owner --run ax1                # resubmit the owner (2 h gpu-test limit): resumes
 python axiom/launch.py stop  --run ax1
 python axiom/launch.py local --work /tmp/axl          # the whole thing on this machine (tiny model, CPU)

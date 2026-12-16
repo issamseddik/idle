@@ -192,6 +192,11 @@ class HeadReplayer:
         if d.type == "cuda":
             return torch.cuda.mem_get_info(d)[0]
         import os as _os
+        try:                                  # available RAM: the file cache is reclaimable, so it counts as free
+            with open("/proc/meminfo") as fh:
+                return next(int(x.split()[1]) * 1024 for x in fh if x.startswith("MemAvailable:"))
+        except (OSError, StopIteration, ValueError):
+            pass
         try:
             return _os.sysconf("SC_AVPHYS_PAGES") * _os.sysconf("SC_PAGE_SIZE")
         except (ValueError, OSError):
@@ -244,6 +249,23 @@ class HeadReplayer:
             h = h.to(d)
             h = sp.run(h, pos.to(d), lo, hi)
         return h
+
+    def eval_loss(self, theta, rows, data):
+        """Token-mean loss of the state theta on `rows` of `data` (no gradient): the held-out loss."""
+        prec = "bf16" if "bf16" in self.copies else next(iter(self.copies), None) or \
+            ("bf16" if all(E.precision_for(d) == "bf16" for d in self.devices) else "fp32")
+        chunks = self._copy(prec)
+        self._load_theta(chunks, *theta)
+        h_u, num, den = self.U - 1, 0.0, 0.0
+        d0 = chunks[0][1]
+        hs, hd = next((sp, d) for sp, d in chunks if sp.start <= h_u < sp.end)
+        for r in rows:
+            tok, pos, y, m = E.batch_tensors(data, [r])
+            with torch.no_grad(), E.autocast_for(d0, chunks[0][0]):
+                h = self._run(chunks, E.from_wire(tok.to(d0), 0), pos, 0, h_u).to(hd)
+                num += float(hs.unit(h_u).loss_sum(h, y.to(hd), m.to(hd), use_ckpt=False))
+            den += float(m.sum())
+        return num / max(1.0, den)
 
     def head_update(self, theta, spec, route, data, progress=None):
         """-> (head tensors after the step, head step count, head hash, seconds)."""

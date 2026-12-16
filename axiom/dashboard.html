@@ -18,7 +18,7 @@
   --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
   --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
   --seq-0: #f4f4f4; --seq-1: #b6d5f8; --seq-2: #6aabf1; --seq-3: #257de0; --seq-4: #1757ac;
-  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  --done: #0aac23; --done-ink: #ffffff; --accent: #257de0; --back: #f47230; --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
@@ -29,7 +29,7 @@
     --btn: #ececec; --btn-ink: #0d0d0d;
     --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
     --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
-    --seq-0: #1f1f1f; --seq-1: #0f4a96; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #84b9f3;
+    --done: #2c9c3d; --done-ink: #ffffff; --accent: #338ced; --back: #e76624; --seq-0: #1f1f1f; --seq-1: #0f4a96; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #84b9f3;
   }
 }
 :root[data-theme="dark"] .viz-root {
@@ -40,7 +40,7 @@
   --btn: #ececec; --btn-ink: #0d0d0d;
   --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
   --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
-  --seq-0: #1f1f1f; --seq-1: #0f4a96; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #84b9f3;
+  --done: #2c9c3d; --done-ink: #ffffff; --accent: #338ced; --back: #e76624; --seq-0: #1f1f1f; --seq-1: #0f4a96; --seq-2: #1b64be; --seq-3: #338ced; --seq-4: #84b9f3;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -55,20 +55,30 @@ a { color: inherit; }
 #side { width: 248px; flex: none; background: var(--side); height: 100vh; position: sticky; top: 0;
   display: flex; flex-direction: column; padding: 18px 12px 14px; transition: width .18s ease, padding .18s ease; overflow: hidden; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 2px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; white-space: nowrap; }
-.brand .mark { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text-primary); position: relative; flex: none; }
-.brand .mark::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--text-primary); }
-#title { padding: 0 10px 16px 38px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#title { padding: 0 10px 16px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-nav { display: flex; flex-direction: column; gap: 1px; overflow-y: auto; flex: 1; }
 .side-nav .sec { font-size: 12px; color: var(--text-secondary); padding: 16px 10px 6px; white-space: nowrap; }
 .side-nav a { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 10px; text-decoration: none;
   color: var(--text-primary); white-space: nowrap; font-size: 14px; }
 .side-nav a:hover { background: var(--hover); }
 .side-nav a.on { background: var(--hover); font-weight: 600; }
+.side-nav a.on .ico { color: var(--text-primary); }
 .side-nav a .ico { width: 18px; text-align: center; color: var(--text-secondary); flex: none; font-size: 13px; }
 .side-nav .badge { margin-left: auto; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .side-foot { border-top: 1px solid var(--border); padding: 12px 10px 0; display: flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; }
 .side-foot #keyinfo { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.viz-root.collapsed #side { width: 0; padding-left: 0; padding-right: 0; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.brand { justify-content: space-between; min-height: 36px; padding-right: 0; } .brand .nm { font-size: 17px; }
+.iconbtn { display: grid; place-items: center; flex: none; } #side-open { display: none; }
+.side-nav a { min-height: 38px; } .side-nav a .ico { width: 20px; }
+.side-nav a:focus-visible, .iconbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (min-width: 901px) {
+  .viz-root.collapsed #side { width: 64px; }
+  .viz-root.collapsed #side .nm, .viz-root.collapsed #side .badge, .viz-root.collapsed #title, .viz-root.collapsed #keyinfo { display: none; }
+  .viz-root.collapsed .brand { padding: 4px 0 2px; justify-content: center; margin-bottom: 14px; }
+  .viz-root.collapsed .side-nav a { justify-content: center; padding: 7px 0; }
+  .viz-root.collapsed .side-foot { padding: 12px 0 0; justify-content: center; }
+}
 
 /* ---- main column ---- */
 .main { flex: 1; min-width: 0; }
@@ -222,7 +232,146 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
 .ax-leg i { display: inline-block; width: 12px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
 .stage.live { border-color: var(--text-primary); box-shadow: 0 0 0 1px var(--text-primary); }
 .ownerbox { border-style: dashed; }
-/* ---- pipeline */
+/* ---- configuration (simple) */
+.cf-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.cf-sum { position: sticky; top: 72px; }
+@media (max-width: 1100px) { .cf-grid { grid-template-columns: minmax(0, 1fr); } .cf-sum { position: static; } }
+fieldset.cf-set { margin: 0 0 16px; min-inline-size: 0; }
+fieldset.cf-set:disabled { color: var(--text-secondary); }
+.cf-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 20px; }
+@media (max-width: 620px) { .cf-form { grid-template-columns: minmax(0, 1fr); } }
+.cf-form label { font-size: 13px; font-weight: 500; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cf-form label.full { grid-column: 1 / -1; }
+.cf-form small, .cf-hint { font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.cf-form small.bad { color: var(--critical); }
+.cf-hint { font-size: 13px; margin: -4px 0 14px; max-width: 62ch; }
+.cf-form input { font: inherit; font-size: 14px; font-weight: 400; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); width: 100%; }
+.cf-form input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cf-form input:disabled { background: var(--surface-2); color: var(--text-secondary); }
+.cf-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 620px) { .cf-levels { grid-template-columns: minmax(0, 1fr); } }
+.cf-lv { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; cursor: pointer; font-size: 12px; color: var(--text-secondary); display: block; position: relative; }
+.cf-lv input { position: absolute; opacity: 0; }
+.cf-lv b { display: block; font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
+.cf-lv span { display: block; }
+.cf-lv:has(input:checked) { border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--text-primary); }
+.cf-lv:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cf-lv:has(input:disabled) { cursor: default; }
+.cf-verdict { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.cf-verdict.go { color: var(--good-text); } .cf-verdict.nogo { color: var(--critical); }
+.cf-problems { margin: 10px 0 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; } .cf-problems:empty { display: none; }
+.cf-facts { margin: 14px 0 18px; font-size: 13px; }
+.cf-facts div { padding: 9px 0; border-top: 1px solid var(--grid); }
+.cf-facts dt { color: var(--text-secondary); font-size: 12px; } .cf-facts dd { margin: 1px 0 0; }
+#cf-go { width: 100%; }
+.cf-next { font-size: 13px; margin-top: 12px; } .cf-next b { font-weight: 600; } .cf-next:empty { display: none; }
+.cf-next code { display: block; margin-top: 6px; padding: 8px 10px; overflow-wrap: anywhere; user-select: all; }
+.cf-note { font-size: 12px; color: var(--text-secondary); margin: 14px 0 0; } .cf-note:empty { display: none; }
+.cf-lock { border: 1px solid var(--border); background: var(--surface-2); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-size: 13px; }
+.cf-lock code { background: var(--surface-1); user-select: all; }
+#page-gpus .row2 > * { min-width: 0; } #g-limits table { width: 100%; } #g-limits td { white-space: normal; }
+/* ---- overview (Axiom) */
+.ov2-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; margin-bottom: 16px; }
+@media (max-width: 900px) { .ov2-nums { grid-template-columns: 1fr 1fr; } }
+.ov2-nums > div { background: var(--surface-1); padding: 16px 20px; min-width: 0; }
+.ov2-nums span { font-size: 13px; color: var(--text-secondary); } .ov2-nums b { display: block; font-size: 26px; line-height: 1.25; font-weight: 500; letter-spacing: -0.02em; margin: 4px 0 2px; font-variant-numeric: tabular-nums; } .ov2-nums b small { font-size: 14px; font-weight: 400; color: var(--text-secondary); letter-spacing: 0; } .ov2-nums em { font-style: normal; font-size: 12px; color: var(--text-secondary); display: block; }
+.ov2-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } .ov2-two > .card { margin: 0; display: flex; flex-direction: column; } .ov2-two svg[role=img] { width: 100%; margin-top: auto; flex: none; }
+@media (max-width: 1100px) { .ov2-two { grid-template-columns: minmax(0, 1fr); } }
+.ov2-two .st-note, .ov2-two .st-note:empty { display: block; height: 64px; margin: 8px 0 0; }
+@media (max-width: 1100px) { .ov2-two .st-note, .ov2-two .st-note:empty { height: auto; } }
+.ov2-leg { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; font-size: 13px; }
+.ov2-leg button, .ov2-leg span { display: inline-flex; align-items: center; gap: 8px; } .ov2-leg span { color: var(--text-secondary); margin-right: 12px; } .ov2-leg button[aria-pressed=false] { color: var(--text-secondary); text-decoration: line-through; } .ov2-leg button[aria-pressed=false] svg { opacity: .3; }
+#ov2-range button { text-decoration: none; } #ov2-range button[aria-pressed=true] { border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--text-primary); }
+.ov2-leg svg { width: 18px; height: 12px; }
+/* ---- proving ground */
+.pv-rail { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 0 0 26px; padding: 0; }
+.pv-rail li { position: relative; padding: 26px 14px 0 0; font-size: 13px; color: var(--text-secondary); }
+.pv-rail li::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 2px; background: var(--border); }
+.pv-rail li.done::before { background: var(--done); }
+.pv-rail li:last-child::before { right: auto; width: 0; }
+.pv-rail li::after { content: ""; position: absolute; left: 0; top: 0; width: 16px; height: 16px; border-radius: 4px; background: var(--bg); border: 2px solid var(--axis); }
+.pv-rail li.done::after { background: var(--done); border-color: var(--done); }
+.pv-rail li.now::after { border-color: var(--accent); background: linear-gradient(to top, var(--accent) calc(var(--p, 0) * 1%), var(--bg) 0); }
+.pv-rail li.bad::after { border-color: var(--critical); }
+.pv-rail b { display: block; font-size: 15px; font-weight: 600; color: var(--text-secondary); }
+.pv-rail li.done b, .pv-rail li.now b { color: var(--text-primary); }
+.pv-rail a { text-underline-offset: 3px; }
+.pv-top { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.pv-top h2 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; margin: 0; }
+#pv-pct { font-size: 26px; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.pv-sub { font-size: 14px; color: var(--text-secondary); margin: 4px 0 18px; }
+.pv-sub code { display: block; margin-top: 8px; padding: 8px 10px; overflow-wrap: anywhere; user-select: all; width: fit-content; max-width: 100%; color: var(--text-primary); }
+.pv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--sq, 18px), 1fr)); gap: var(--sg, 4px); }
+.sq { appearance: none; aspect-ratio: 1; width: 100%; min-width: 0; padding: 0; border-radius: 3px; border: 1px solid var(--axis); background: transparent; position: relative; cursor: default;
+  font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary); display: grid; place-items: center; line-height: 1; overflow: visible; transition: background-color .5s; }
+.sq:hover { background: transparent; }
+.sq.ok { background: var(--done); border-color: var(--done); color: var(--done-ink); cursor: pointer; }
+.sq.sus { background: repeating-linear-gradient(135deg, var(--done) 0 2px, transparent 2px 5px); border-color: var(--done); cursor: pointer; color: var(--text-primary); }
+.sq.chk::after { content: ""; width: 34%; height: 34%; border-radius: 50%; background: var(--done-ink); position: absolute; }
+.sq.big.chk::after { width: 7px; height: 7px; right: 4px; bottom: 4px; }
+.sq.red { box-shadow: 0 0 0 2px var(--critical); cursor: pointer; }
+.sq.run { border: 2px solid var(--accent); background: linear-gradient(to top, var(--accent) calc(var(--p, 0) * 1%), transparent 0); cursor: pointer; animation: sqp 1.6s ease-in-out infinite; }
+.sq.half { color: var(--done-ink); }
+.sq.sus { text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 3px var(--bg); font-weight: 600; }
+.sq.sel { outline: 2px solid var(--text-primary); outline-offset: 2px; z-index: 1; }
+.sq:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; z-index: 2; }
+@keyframes sqp { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .sq.run { animation: none; } .sq { transition: none; } }
+.pv-leg { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 18px; font-size: 12px; color: var(--text-secondary); }
+.pv-leg span { display: inline-flex; align-items: center; gap: 8px; } .pv-leg .sq { width: 14px; animation: none; cursor: default; }
+.pv-trials { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-bottom: 18px; font-size: 13px; } .pv-trials:empty { display: none; }
+.pv-trials > div { display: grid; grid-template-columns: 20px auto; gap: 0 10px; align-items: center; } .pv-trials .sq { width: 18px; grid-row: 1 / 3; cursor: default; }
+.pv-trials .pv-cal { list-style: none; margin: 0; padding: 0; flex: 1; }
+.pv-cal li { display: grid; grid-template-columns: 22px minmax(190px, 260px) 1fr; gap: 2px 14px; align-items: center; padding: 11px 0; border-top: 1px solid var(--grid); font-size: 14px; color: var(--text-secondary); }
+.pv-cal li b { font-weight: 500; } .pv-cal li.done b, .pv-cal li.now b, .pv-cal li.bad b { color: var(--text-primary); font-weight: 600; } .pv-cal li.now span { color: var(--text-primary); }
+.pv-trials .pv-cal .sq { width: 22px; grid-row: auto; }
+.pv-next { margin: 22px 0 12px; } .pv-next:empty { display: none; }
+@media (max-width: 720px) { .pv-cal li { grid-template-columns: 22px 1fr; } .pv-cal li span { grid-column: 2; } }
+.pv-trials small { color: var(--text-secondary); font-size: 12px; }
+.st-h { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; } .st-h h2 { font-size: 22px; letter-spacing: -0.02em; margin: 0; }
+.st-h .r { margin-left: auto; display: flex; gap: 6px; }
+.st-say { font-size: 15px; margin: 8px 0 0; max-width: 78ch; }
+.st-tries { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; } .st-tries:empty { display: none; }
+.st-tries button[aria-pressed=true] { border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--text-primary); }
+.st-path { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 18px 0 24px; padding: 0; font-size: 13px; }
+.st-path li { border-top: 2px solid var(--border); padding-top: 9px; color: var(--text-secondary); }
+.st-path li.done { border-color: var(--done); } .st-path li.bad { border-color: var(--critical); }
+.st-path li.now { border-color: var(--accent); border-top-style: dashed; }
+.st-path b { display: block; color: var(--text-primary); font-size: 14px; font-weight: 600; } .st-path li.todo b { color: var(--text-secondary); font-weight: 400; }
+#page-proving h3 { font-size: 14px; font-weight: 600; margin: 0 0 12px; } #page-proving h3 .muted { font-weight: 400; }
+.st-flow { display: flex; align-items: stretch; overflow-x: auto; padding: 2px 2px 8px; margin-bottom: 18px; }
+.st-pc { flex: 1 1 0; min-width: 168px; border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.st-pc.live { border-color: var(--text-primary); box-shadow: 0 0 0 1px var(--text-primary); }
+.st-pc b { font-size: 14px; font-weight: 600; } .st-pc small { font-size: 12px; color: var(--text-secondary); }
+.st-pc .do { margin: 8px 0 10px; min-height: 20px; }
+.st-mbs { display: flex; flex-wrap: wrap; gap: 3px; margin-top: auto; }
+.st-mbs i { width: 9px; height: 9px; border-radius: 2px; border: 1px solid var(--axis); }
+.st-mbs i.f { border-color: var(--accent); background: linear-gradient(to top, var(--accent) 50%, transparent 0); } .st-mbs i.b { background: var(--accent); border-color: var(--accent); }
+.st-ar { flex: none; width: 30px; display: grid; place-items: center; color: var(--text-secondary); font-size: 16px; }
+.st-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--text-secondary); margin: -4px 0 12px; }
+.st-key i { display: inline-block; width: 14px; height: 9px; border-radius: 2px; margin-right: 7px; vertical-align: middle; }
+.st-note { font-size: 13px; color: var(--text-secondary); margin: 0 0 14px; } .st-note:empty { display: none; }
+@media (max-width: 720px) { .pv-rail { gap: 6px; } .pv-rail li { font-size: 11px; padding-right: 2px; } .pv-rail b { font-size: 12px; } .st-path { grid-template-columns: 1fr 1fr; } }
+/* ---- certificate page (the certificate itself: #cert-css) */
+.ct-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; align-items: start; margin-bottom: 20px; }
+.ct-grid > .card { margin: 0; }
+@media (max-width: 1180px) { .ct-grid { grid-template-columns: minmax(0, 1fr); } }
+.ct-checks { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.ct-checks li { display: grid; grid-template-columns: 18px 1fr; gap: 0 10px; padding: 10px 0; border-top: 1px solid var(--grid); } .ct-checks li:first-child { border-top: 0; padding-top: 0; }
+.ct-checks b { font-weight: 600; } .ct-checks small { grid-column: 2; color: var(--text-secondary); font-size: 12px; }
+.ct-checks .ic { color: var(--text-secondary); font-weight: 700; } .ct-checks .ok .ic { color: var(--good-text); } .ct-checks .fail .ic, .ct-checks .fail small { color: var(--critical); }
+.ct-act { display: grid; gap: 8px; margin-top: 16px; } .ct-act:empty { display: none; }
+.ct-how { font-size: 13px; margin-top: 16px; } .ct-how summary { cursor: pointer; } .ct-how code { display: block; padding: 8px 10px; margin: 8px 0; overflow-wrap: anywhere; user-select: all; }
+.ag-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; align-items: start; }
+.ag-two > .card, .ag-two > div > .card:last-child { margin-bottom: 0; }
+@media (max-width: 1000px) { .ag-two { grid-template-columns: minmax(0, 1fr); } }
+.ag-people { max-height: 420px; overflow: auto; margin: 0 -10px; } .ag-people td { white-space: normal; } .ag-people tr.out td { color: var(--text-secondary); }
+.ag-log { list-style: none; margin: 0; padding: 0; font-size: 13px; max-height: 300px; overflow: auto; }
+.ag-log li { display: grid; grid-template-columns: 130px 1fr; gap: 14px; padding: 9px 0; border-top: 1px solid var(--grid); } .ag-log li:first-child { border-top: 0; }
+.ag-log time { color: var(--text-secondary); }
+@media (max-width: 620px) { .ag-log li { grid-template-columns: 1fr; gap: 2px; } }
+@media print { .viz-root { background: #fff; } #side, .topbar, .page-head, .ct-grid > .card, #ag-body, #ag-expert, #toast, #tip { display: none !important; } .page, .ct-grid { display: block !important; padding: 0 !important; margin: 0 !important; } .page[hidden] { display: none !important; } @page { size: A4 landscape; margin: 8mm; } }
+/* ---- pipeline *//* ---- pipeline */
 .p-figs { padding: 4px 0 32px; border-bottom: 1px solid var(--border); grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .p-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .flow { display: flex; align-items: stretch; overflow-x: auto; padding-bottom: 6px; }
@@ -255,46 +404,96 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
 @media (max-width: 900px) {
   #side { position: fixed; left: 0; top: 0; z-index: 40; box-shadow: 0 0 40px rgba(0,0,0,.18); transform: translateX(-105%); transition: transform .2s ease; width: 260px; }
   .viz-root.drawer #side { transform: none; }
-  .viz-root.collapsed #side { width: 260px; padding: 18px 12px 14px; }
+  #side-open { display: grid; }
   .topbar, .page { padding-left: 18px; padding-right: 18px; }
 }
+</style>
+<style id="cert-css">
+.cert { --ct: var(--text-primary, #0d0d0d); --cd: var(--text-secondary, #6b6b6b); --cb: var(--border, #e8e8e8); background: var(--surface-1, #fff); color: var(--ct); border: 1px solid var(--cb); border-radius: 16px; padding: 30px 34px; container-type: inline-size;
+  font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; box-sizing: border-box; }
+.cert * { box-sizing: border-box; }
+.cert .kind { display: inline-block; font-size: 13px; font-weight: 600; color: var(--cd); }
+.cert[data-status=certified] .kind { color: var(--good-text, #006c10); } .cert[data-status=refused] .kind { color: var(--critical, #dc3c3d); }
+.cert h2 { font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; margin: 8px 0 4px; color: var(--ct); }
+.cert .of { color: var(--cd); margin: 0; overflow-wrap: anywhere; }
+.cert .claim { font-size: 17px; line-height: 1.5; margin: 18px 0 0; max-width: 62ch; } .cert .claim b { font-weight: 600; }
+.cert-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 24px 0 0; padding: 0; border-top: 1px solid var(--cb); border-bottom: 1px solid var(--cb); }
+.cert-nums div { padding: 14px 14px 13px 0; } .cert-nums dt { font-size: 12px; color: var(--cd); } .cert-nums dd { margin: 2px 0 0; font-size: 24px; line-height: 1.25; font-weight: 500; letter-spacing: -0.02em; } .cert-nums dd small { font-size: 12px; color: var(--cd); letter-spacing: 0; font-weight: 400; white-space: nowrap; }
+.cert-low { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; margin-top: 20px; font-size: 12px; color: var(--cd); }
+.cert-low h3 { font-size: 13px; font-weight: 600; color: var(--ct); margin: 0 0 6px; } .cert-low ul { margin: 0; padding-left: 16px; } .cert-low li { margin-bottom: 4px; }
+.cert-low dl { margin: 0; } .cert-low dl div { margin-bottom: 6px; } .cert-low dd { margin: 0; font: 11px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--ct); overflow-wrap: anywhere; }
+@media print { .cert { --ct: #0d0d0d; --cd: #555; --cb: #ccc; background: #fff; border: 0; padding: 10px; break-inside: avoid; } }
+@container (max-width: 640px) { .cert-low { grid-template-columns: minmax(0, 1fr); gap: 22px; } .cert-nums { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
 <div class="viz-root" id="root">
   <aside id="side">
-    <div class="brand"><span class="mark"></span>Axiom</div>
+    <div class="brand"><span class="nm">Axiom</span><button class="iconbtn" id="side-toggle" title="Close the menu" aria-label="Close the menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg></button></div>
     <div id="title">connecting…</div>
-    <nav class="side-nav">
-      <div class="sec">Axiom</div>
-      <a href="#config" data-page="config"><span class="ico">✓</span>Configuration<span class="badge" id="badge-cfg"></span></a>
-      <a href="#protocol" data-page="protocol"><span class="ico">⛨</span>Protocol<span class="badge" id="badge-proto"></span></a>
-      <a href="#axpipe" data-page="axpipe"><span class="ico">≡</span>Pipelines<span class="badge" id="badge-axpipe"></span></a>
-      <a href="#overview" data-page="overview" class="swarm-only"><span class="ico">◎</span>Overview</a>
-      <div class="sec swarm-only">Run (swarm)</div>
-      <a href="#training" data-page="training" class="swarm-only"><span class="ico">∿</span>Training</a>
-      <a href="#pipeline" data-page="pipeline" class="swarm-only"><span class="ico">≡</span>Pipeline</a>
-      <a href="#workers" data-page="workers" class="swarm-only"><span class="ico">▦</span>Workers<span class="badge" id="badge-workers"></span></a>
-      <a href="#activity" data-page="activity" class="swarm-only"><span class="ico">↻</span>Activity</a>
-      <div class="sec">Cluster</div>
-      <a href="#gpus" data-page="gpus"><span class="ico">◇</span>Free Compute<span class="badge" id="badge-free">–</span></a>
-      <div class="sec swarm-only">Operate (swarm)</div>
-      <a href="#control" data-page="control" class="swarm-only"><span class="ico">⏻</span>Control<span class="badge" id="badge-fetch">–</span></a>
-      <a href="#rotation" data-page="rotation" class="swarm-only"><span class="ico">⟳</span>Rotation<span class="badge" id="badge-rot"></span></a>
+    <nav class="side-nav" aria-label="Pages">
+      <a href="#summary" data-page="summary" title="Overview"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span><span class="nm">Overview</span></a>
+      <a href="#config" data-page="config" title="Guarantee"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.4"/></svg></span><span class="nm">Guarantee</span><span class="badge" id="badge-cfg"></span></a>
+      <a href="#proving" data-page="proving" title="Proving ground"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span><span class="nm">Proving ground</span><span class="badge" id="badge-proto"></span></a>
+      <a href="#certificate" data-page="certificate" title="Certificate"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8.5L19 7.5V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/><path d="M8 14.5l2.2 2.2 4.3-4.5"/></svg></span><span class="nm">Certificate</span><span class="badge" id="badge-cert"></span></a>
+      <a href="#overview" data-page="overview" title="Overview" class="swarm-only"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span><span class="nm">Overview</span></a>
+      <a href="#training" data-page="training" title="Training" class="swarm-only"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18"/><path d="M7 15l4-5 3 3 5-7"/></svg></span><span class="nm">Training</span></a>
+      <a href="#pipeline" data-page="pipeline" title="Pipeline" class="swarm-only"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="8.5" width="5" height="7" rx="1.2"/><rect x="16.5" y="8.5" width="5" height="7" rx="1.2"/><path d="M7.5 12h9M13.5 9l3 3-3 3"/></svg></span><span class="nm">Pipeline</span></a>
+      <a href="#workers" data-page="workers" title="Workers" class="swarm-only"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/></svg></span><span class="nm">Workers</span><span class="badge" id="badge-workers"></span></a>
+      <a href="#activity" data-page="activity" title="Activity" class="swarm-only"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span><span class="nm">Activity</span></a>
+      <a href="#gpus" data-page="gpus" title="Computers"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6.5" rx="1.5"/><rect x="3" y="13.5" width="18" height="6.5" rx="1.5"/><path d="M7 7.25h.01M7 16.75h.01M11 7.25h6M11 16.75h6"/></svg></span><span class="nm">Computers</span><span class="badge" id="badge-free">–</span></a>
+      <a href="#control" data-page="control" title="Control" class="swarm-only"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.5 6.8a8 8 0 1 0 11 0"/></svg></span><span class="nm">Control</span><span class="badge" id="badge-fetch">–</span></a>
+      <a href="#rotation" data-page="rotation" title="Rotation" class="swarm-only"><span class="ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 3v4.5h-4.5"/></svg></span><span class="nm">Rotation</span><span class="badge" id="badge-rot"></span></a>
     </nav>
-    <div class="side-foot"><span class="muted" id="keyinfo"></span><button id="theme" title="light / dark">◐</button></div>
+    <div class="side-foot"><span class="muted" id="keyinfo"></span><button class="iconbtn" id="theme" title="Light or dark" aria-label="Light or dark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button></div>
   </aside>
 
   <div class="main">
     <div class="topbar">
-      <button class="iconbtn" id="side-toggle" title="sidebar">☰</button>
+      <button class="iconbtn" id="side-open" title="Open the menu" aria-label="Open the menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg></button>
       <span class="ptitle" id="ptitle">Overview</span>
       <span id="status">connecting…</span>
     </div>
 
-    <!-- ===================== Protocol (Axiom): the owner and the leaders, live ===================== -->
-    <main class="page wide" id="page-protocol" hidden>
-      <div class="page-head"><h1>Protocol</h1><p class="lead">The owner draws a leader by trust weight for every step, checks its signed commitment, then decides at random whether to audit it. The leader recruits free workers into a pipeline and runs the step; the owner trains nothing. An audit is PoTS: the owner replays the step through the whole model on its own capacity and compares the head adapters. A rejected step is rolled back, and a leader is excluded at its K-th rejection.</p></div>
+    <!-- ===================== Overview (Axiom): the key numbers and two charts ===================== -->
+    <main class="page wide" id="page-summary" hidden>
+      <div class="page-head"><h1 id="ov2-title">Overview</h1><p class="lead" id="ov2-sub"></p></div>
+      <section class="ov2-nums" id="ov2-nums"></section>
+      <div class="ov2-two">
+      <section class="card"><h2>Training loss</h2><p class="cf-hint">How wrong the model is. Lower is better.</p>
+        <div class="ov2-leg" id="ov2-leg" role="group" aria-label="Curves to show"></div>
+        <div class="ov2-leg" id="ov2-range" role="group" aria-label="Steps to show"><button data-r="0">Whole run</button><button data-r="10">Last 10 steps</button><button data-r="3">Last 3 steps</button></div>
+        <svg id="ov2-loss" height="300" role="img"></svg><p class="st-note" id="ov2-note"></p></section>
+      <section class="card"><h2>Re-check distance</h2><p class="cf-hint">How far a participant's result is from your machine's own. Above the limit, the result is rejected.</p>
+        <div class="ov2-leg" id="ov2-dleg"></div>
+        <svg id="ov2-dist" height="300" role="img"></svg><p class="st-note" id="ov2-dnote"></p></section>
+      </div>
+    </main>
+
+    <!-- ===================== Certificate (Axiom): what the training's record supports ===================== -->
+    <main class="page wide" id="page-certificate" hidden>
+      <div class="page-head"><h1>Certificate</h1><p class="lead" id="ct-lead">Proof for your buyers that this model was trained under watch. It fills in as the training goes, and is issued only if every condition holds.</p></div>
+      <div class="ct-grid">
+        <article class="cert" id="cert" data-status="draft" aria-label="Certificate"></article>
+        <section class="card"><h2 id="ct-title">What it takes</h2>
+          <ul class="ct-checks" id="ct-checks"></ul>
+          <div class="ct-act" id="ct-act"></div>
+          <details class="ct-how"><summary>How a buyer can check it</summary>
+            <p>Give the buyer three files: the certificate, and <code style="display:inline;padding:1px 5px">ledger.jsonl</code> and <code style="display:inline;padding:1px 5px">final_adapters.pt</code> from your run folder. With the Axiom code, they run:</p>
+            <code>python axiom/certificate.py verify CERTIFICATE.html --ledger ledger.jsonl --adapters final_adapters.pt</code>
+            <p>This recounts the figures from the record and confirms that the model is the one certified. It can't prove that you kept the record honestly: no outside party signs it yet.</p>
+          </details>
+        </section>
+      </div>
+      <div id="ag-body" hidden>
+        <section class="ag-two">
+          <div><section class="card"><h2 id="ag-learn">Is the model learning?</h2><p class="cf-hint" id="ag-fell"></p><svg id="ag-chart" height="220" role="img"></svg></section>
+          <section class="card"><h2>What happened</h2><ol class="ag-log" id="ag-log"></ol></section></div>
+          <section class="card"><h2>Participants</h2><p class="cf-hint">Each step goes to one of them, chosen at random. Your machine re-checks some of the results.</p><div class="ag-people"><table id="ag-people"></table></div></section>
+        </section>
+      </div>
+      <div id="ag-expert" hidden>
+      <div class="page-head"><h1>Expert details</h1><p class="lead">Audits, routes, trust weights, calibration and the step ledger.</p></div>
       <section class="card">
         <div class="verdict"><span class="v" id="pr-phase">–</span><span class="muted" id="pr-msg"></span></div>
         <div class="muted" id="pr-now" style="margin-top:8px;font-size:13px"></div>
@@ -302,7 +501,7 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
         <section class="figs" id="pr-figs" style="margin-top:18px"></section>
       </section>
       <section class="grid row2 even">
-        <section class="card"><h2>Training loss <span class="muted">· per step; ✕ = rejected step</span></h2><svg id="pr-loss" height="220"></svg></section>
+        <section class="card"><h2>Training loss <span class="muted">· dots = each step's batch, line = median of the last 20 accepted steps; ✕ = rejected; ▲ = off the scale (hover)</span></h2><svg id="pr-loss" height="220"></svg></section>
         <section class="card"><h2>Audits <span class="muted">· PoTS distance of the step gradient (log scale), dashed = threshold</span></h2><div class="legend" id="pr-dist-leg"></div><svg id="pr-dist" height="200"></svg></section>
       </section>
       <section class="card scroll" style="margin-top:16px"><h2>Pipelines <span class="muted">· built by the leaders from the free workers; precision is committed and replayed</span></h2><table id="pr-routes"></table></section>
@@ -313,50 +512,88 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
       </section>
       <section class="card scroll" style="margin-top:16px"><h2>Ledger <span class="muted">· latest steps first</span></h2><table id="pr-ledger"></table></section>
       <section class="card" style="margin-top:16px"><h2>Owner events</h2><div class="events" id="pr-events"></div></section>
+      </div>
     </main>
 
-    <!-- ===================== Pipelines (Axiom): what the leaders recruited, live ===================== -->
-    <main class="page wide" id="page-axpipe" hidden>
-      <div class="page-head"><h1>Pipelines</h1><p class="lead">The owner knows only the leader it draws for the next step. That leader, at that moment, draws a random route from the registered workers that covers the whole model, loads it, receives θ<sub>t</sub> from the owner and runs the step. The owner's capacity only replays audited steps.</p></div>
+    <!-- ===================== Proving ground (Axiom): one square per training step ===================== -->
+    <main class="page wide" id="page-proving" hidden>
+      <div class="page-head"><h1>Proving ground</h1><p class="lead">Each square is one training step. It turns green once the step is accepted. Open a square to see what happened inside.</p></div>
+      <ol class="pv-rail" id="pv-rail"></ol>
       <section class="card">
-        <div class="verdict"><span class="v" id="ap-what" style="font-size:22px">–</span><span class="muted" id="ap-sub"></span></div>
-        <div class="bar" style="margin-top:14px;height:8px;border-radius:4px"><i id="ap-bar" style="width:0%"></i></div>
-        <section class="figs" id="ap-figs" style="margin-top:18px"></section>
+        <div class="pv-top"><h2 id="pv-title" role="status">Loading…</h2><span id="pv-pct"></span></div>
+        <div class="pv-sub" id="pv-sub"></div>
+        <div class="pv-trials" id="pv-trials"></div>
+        <h3 class="pv-next" id="pv-next"></h3>
+        <div class="pv-grid" id="pv-grid" role="group" aria-label="Training steps. Use the arrow keys to move between them."></div>
+        <div class="pv-leg" id="pv-leg">
+          <span><i class="sq"></i>To do</span><span><i class="sq run" style="--p:45"></i>Running now</span><span><i class="sq ok"></i>Accepted</span>
+          <span><i class="sq ok chk"></i>Accepted and re-checked by your machine</span><span><i class="sq ok red"></i>First try failed, redone by someone else</span>
+          <span><i class="sq sus"></i>Suspect: not re-checked, from someone caught later</span></div>
       </section>
-      <section class="card" id="ap-inside"><h2>Inside the step <span class="muted" id="ap-in-sub"></span></h2>
-        <div class="ax-leg" style="margin:2px 0 14px"><span><i style="background:var(--s1)"></i>forward</span><span><i style="background:var(--s3)"></i>last stage: forward + loss + backward</span><span><i style="background:var(--s2)"></i>backward</span><span><i style="background:var(--s4)"></i>apply the update (clip + AdamW)</span><span>squares: one per micro-batch · <span class="ax-mb f" style="display:inline-block;vertical-align:middle"></span> forwarded · <span class="ax-mb b" style="display:inline-block;vertical-align:middle"></span> backward done · outline = computing on this stage now</span></div>
-        <div class="flow" id="ap-in-flow"></div>
-        <h2 style="margin-top:22px">Timeline <span class="muted">· every stage call of this step, seconds since the step started (hover for details)</span></h2>
-        <svg id="ap-gantt" height="200"></svg>
+      <section class="card" id="pv-step" aria-label="Inside the step" hidden>
+        <div class="st-h"><h2 id="st-title"></h2><span id="st-status"></span><span class="r"><button id="st-live" hidden>Back to the running step</button><button id="st-prev" aria-label="Previous step">←</button><button id="st-next" aria-label="Next step">→</button></span></div>
+        <p class="st-say" id="st-say"></p>
+        <div class="st-tries" id="st-tries"></div>
+        <ol class="st-path" id="st-path"></ol>
+        <h3>Who did it <span class="muted" id="st-who"></span></h3>
+        <div class="st-flow" id="st-flow"></div>
+        <h3>Timeline <span class="muted" id="st-when"></span></h3>
+        <p class="st-note" id="st-note"></p>
+        <div class="st-key" id="st-key"></div>
+        <svg id="st-gantt" height="120" role="img" aria-label="When each computer worked during this step"></svg>
       </section>
-      <div id="ap-pipes"></div>
-      <section class="card"><h2>Step durations <span class="muted">· seconds per step on the leaders' pipelines, ◆ = audited (includes the owner's replay)</span></h2><svg id="ap-dur" height="200"></svg></section>
-      <section class="card scroll"><h2>Worker pool <span class="muted" id="ap-pool-sub"></span></h2><table id="ap-pool"></table></section>
     </main>
 
     <!-- ===================== Configuration (Axiom): guarantee before training ===================== -->
     <main class="page wide" id="page-config" hidden>
-      <div class="page-head"><h1>Configuration</h1><p class="lead">Before any training: the guarantee this setup gives against backdoors, from the theory of sparse audits (exclusion at the K-th rejection, PoTS oracle, cleaning steps). The math picks the audit rate v, the threshold K and the cleaning budget b of least cost for the owner; training may start only with a <b>GO</b>.</p></div>
+      <div class="page-head"><h1>Choose your guarantee</h1><p class="lead">Your model is trained on computers you don't control. Your own machine re-checks some of their work, and anyone caught cheating is removed. Choose how sure you want to be, who takes part and what to train.</p></div>
+      <div class="cf-lock" id="cf-lock" hidden></div>
+      <div class="cf-grid">
+        <div>
+          <fieldset class="card cf-set" id="cf-prot"><h2>How sure do you want to be?</h2>
+            <p class="cf-hint">Cheaters could try to hide a backdoor in your model: a secret phrase that makes it misbehave. Your machine catches them by redoing some steps at random. The more it redoes, the safer you are, and the more work it does.</p>
+            <div class="cf-levels" id="cf-levels" role="radiogroup" aria-label="Protection level"></div>
+          </fieldset>
+          <fieldset class="card cf-set" id="cf-who"><h2>Who takes part</h2>
+            <div class="cf-form">
+              <label>Participants<input type="number" id="c-n" min="2" step="1"><small>People or groups who can be picked to run a training step.</small></label>
+              <label>How many might cheat<input type="number" id="c-f" min="1" step="1"><small>If unsure, guess high. The protection only holds up to this number.</small></label>
+            </div>
+          </fieldset>
+          <fieldset class="card cf-set" id="cf-what"><h2>What to train</h2>
+            <div class="cf-form">
+              <label class="full">Model folder<input type="text" id="c-model_dir" spellcheck="false"><small id="cf-model-info"></small></label>
+              <label class="full">Training data folder<input type="text" id="c-data_dir" spellcheck="false"><small id="cf-data-info"></small></label>
+              <label>Passes over the data<input type="number" id="cf-epochs" min="0.1" step="any"><small>1 is a good start. More can over-fit.</small></label>
+              <label>Learning rate<input type="text" inputmode="decimal" id="cf-lr"><small>How strongly each step changes the model. Usually 0.0001 to 0.0005.</small></label>
+              <label>Examples per step<input type="number" id="cf-batch_size" min="1" step="1"><small>More gives steadier but slower steps.</small></label>
+              <label>Adapter size<input type="number" id="cf-lora_r" min="1" max="256" step="1"><small>The LoRA rank: how much the model can learn. Usually 8 to 64.</small></label>
+            </div>
+          </fieldset>
+        </div>
+        <aside class="card cf-sum">
+          <div class="cf-verdict" id="cf-verdict" role="status">Checking…</div>
+          <ul class="cf-problems" id="cf-problems"></ul>
+          <dl class="cf-facts" id="cf-facts"></dl>
+          <button class="primary big" id="cf-go" disabled>Save settings</button>
+          <div class="cf-next" id="cf-next"></div>
+          <p class="cf-note" id="cf-note"></p>
+        </aside>
+      </div>
+      <div id="c-expert" hidden>
+      <div class="page-head"><h1>Expert settings</h1><p class="lead">The inputs and bounds of the underlying theory. The calibration run fills in the measured ones.</p></div>
       <section class="card">
-        <div class="verdict"><span class="v" id="c-verdict">–</span><span class="muted" id="c-verdict-sub"></span></div>
+        <h2>Verdict</h2><div class="verdict"><span class="v" id="c-verdict">–</span><span class="muted" id="c-verdict-sub"></span></div>
         <ul class="reasons" id="c-reasons"></ul>
         <section class="figs cfg-figs" id="c-figs" style="margin-top:18px"></section>
-        <div class="controls" style="margin-top:16px"><button class="primary" id="c-save">Save configuration</button><button id="c-approve">Approve for training</button><span class="muted" id="c-saved" style="font-size:12px"></span></div>
       </section>
       <section class="grid row2 even">
         <section class="card">
           <h2>Inputs</h2>
-          <div class="cfg-group"><h3>Recipe (model owner)</h3>
+          <div class="cfg-group"><h3>Recipe</h3>
             <div class="form">
-              <label>Model folder<input type="text" id="c-model_dir" class="wide"></label>
-              <label>Data folder (prep_data.py output)<input type="text" id="c-data_dir" class="wide"></label>
               <label>Hyperparameter file (JSON)<input type="text" id="c-hparams" class="wide"></label>
               <label>U accepted updates ('auto' = rows × epochs / batch)<input type="text" id="c-U"></label>
-            </div></div>
-          <div class="cfg-group"><h3>Community</h3>
-            <div class="form">
-              <label>n trainers (leaders)<input type="number" id="c-n" min="2"></label>
-              <label>f malicious, upper bound<input type="number" id="c-f" min="0"></label>
             </div></div>
           <div class="cfg-group"><h3>Oracle: PoTS on the head</h3><p class="hint">ε = honest step rejected, δ = poisoned step rejected, κ = audit cost / training-step cost. ε and δ hold for the threshold next to them: changing it changes them. Measured by the calibration run (phase 4); paper values until then. Do not run across GPU types before ε is measured at this threshold.</p>
             <div class="form">
@@ -378,7 +615,7 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
             </div></div>
           <div class="cfg-group"><h3>Target and policy</h3>
             <div class="form">
-              <label>β risk target<input type="text" id="c-beta"></label>
+              <label>β risk target (the protection level)<input type="text" id="c-beta"></label>
               <label>η honest exclusions tolerated (expected)<input type="text" id="c-eta"></label>
               <label>v audit rate ('auto' = v*)<input type="text" id="c-v"></label>
               <label>b cleaning steps ('auto' = math decides)<input type="text" id="c-b"></label>
@@ -399,6 +636,7 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
         <section class="card"><h2>Owner cost vs ε <span class="muted">· at this U</span></h2><svg id="c-ch-eps"></svg></section>
         <section class="card"><h2>Minimum audit rate v* vs f</h2><svg id="c-ch-f"></svg></section>
       </section>
+      </div>
     </main>
 
     <!-- ===================== Overview: only the work in progress ===================== -->
@@ -484,19 +722,19 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
 
     <!-- ===================== Free Compute ===================== -->
     <main class="page wide" id="page-gpus" hidden>
-      <div class="page-head"><h1>Free Compute</h1><p class="lead">The cluster right now: free GPUs and CPU nodes, your Slurm limits, and what the next harvest would take. <b>Include</b> puts a node into the running pipeline by hand (it is placed where it adds most); the throughput before and after is measured and shown on the Pipeline page.</p></div>
+      <div class="page-head"><h1>Computers</h1><p class="lead"><span>The computers on your cluster that could train your model, right now. They do the training; none of them has to be trusted. <b>Include</b> adds free GPUs to your run: participants can be given them from the next step after the job starts.</span><span class="swarm-only"> The cluster right now: free GPUs and CPU nodes, your Slurm limits, and what the next harvest would take. <b>Include</b> puts a node into the running pipeline by hand (it is placed where it adds most); the throughput before and after is measured and shown on the Pipeline page.</span></p></div>
       <section class="grid kpis" id="g-kpis"></section>
       <div class="note" id="g-note" hidden></div>
       <section class="grid row2">
         <div class="card">
-          <h2>Free GPUs by type <span class="muted">· darker = usable by the swarm</span></h2>
+          <h2>Free GPUs by type <span class="muted">· darker = usable for training</span></h2>
           <div id="g-types"></div>
         </div>
         <div class="card">
           <h2>Your Slurm limits</h2>
           <div id="g-limits"></div>
-          <h2 style="margin-top:20px">If you press "Harvest now"</h2>
-          <div id="g-plan"></div>
+          <div class="swarm-only"><h2 style="margin-top:20px">If you press "Harvest now"</h2>
+          <div id="g-plan"></div></div>
         </div>
       </section>
       <section class="card scroll" style="margin-top:16px">
@@ -504,7 +742,7 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
           <span class="muted" style="float:right" id="g-age"></span></h2>
         <table id="g-nodes"></table>
       </section>
-      <section class="card scroll" style="margin-top:16px">
+      <section class="card scroll swarm-only" style="margin-top:16px">
         <h2>CPU nodes usable by the pipeline <span class="muted">· CPU-only nodes with enough idle cores and RAM for one CPU worker</span></h2>
         <table id="g-cpus"></table>
       </section>
@@ -582,9 +820,9 @@ code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-r
       <section class="card scroll"><h2>History</h2><table id="r-hist"></table></section>
     </main>
   </div>
-</div>
 <div id="tip"></div>
-<div id="toast"></div>
+<div id="toast" role="status"></div>
+</div>
 
 <script>
 "use strict";
@@ -593,19 +831,19 @@ const NS = "http://www.w3.org/2000/svg";
 const css = (v) => getComputedStyle($("#root")).getPropertyValue(v).trim();
 const tip = $("#tip");
 
-// ---------- theme toggle (wins over OS setting both ways)
+// ---------- theme: follows the computer's setting until it is changed here
+if (localStorage.getItem("axiom-theme-2")) document.documentElement.dataset.theme = localStorage.getItem("axiom-theme-2");
 $("#theme").onclick = () => {
-  const cur = document.documentElement.dataset.theme ||
-    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
-  localStorage.setItem("swarm-theme", document.documentElement.dataset.theme);
+  const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"), t = cur === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = t; localStorage.setItem("axiom-theme-2", t);
   if (window.__last) render(window.__last);
+  if (window.__cluster) renderCluster(window.__cluster);
+  OV.sig = ""; protoTick();
 };
-if (localStorage.getItem("swarm-theme")) document.documentElement.dataset.theme = localStorage.getItem("swarm-theme");
 
 // ---------- formatting
 const fmt = {
-  n: (x, d = 0) => x == null || isNaN(x) ? "–" : Number(x).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d }),
+  n: (x, d = 0) => x == null || isNaN(x) ? "–" : Number(x).toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }),
   si: (x) => { if (x == null) return "–"; const a = Math.abs(x);
     return a >= 1e9 ? (x / 1e9).toFixed(2) + "B" : a >= 1e6 ? (x / 1e6).toFixed(2) + "M" : a >= 1e3 ? (x / 1e3).toFixed(1) + "k" : x.toFixed(0); },
   bytes: (x) => { if (x == null) return "–"; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
@@ -1031,7 +1269,7 @@ function impactTable(s) {
       return `<tr><td>${fmt.time(m.t)}</td><td>${esc(m.what)}</td><td class="num">${fmt.n(m.before)} tok/s</td><td class="num">${fmt.n(m.after)} tok/s</td>
       <td class="num ${d == null ? "" : d >= 2 ? "up" : d <= -2 ? "down" : ""}"><b>${d == null ? "–" : Math.abs(d) < 0.5 ? "0%" : (d > 0 ? "+" : "") + d.toFixed(0) + "%"}</b></td></tr>`; }));
   $("#p-impact").innerHTML = rows.length ? `<tr><th>when</th><th>change</th><th class="num">before</th><th class="num">after</th><th class="num">change</th></tr>` + rows.join("")
-    : `<tr><td class="muted">Nothing yet. Use <b>Include</b> on the Free Compute page or <b>Exclude</b> on a worker above; the effect on throughput appears here (a CPU node that helps raises it, one that slows the pipeline lowers it).</td></tr>`;
+    : `<tr><td class="muted">Nothing yet. Use <b>Include</b> on the Computers page or <b>Exclude</b> on a worker above; the effect on throughput appears here (a CPU node that helps raises it, one that slows the pipeline lowers it).</td></tr>`;
 }
 document.addEventListener("click", async (e) => {
   const ex = e.target.closest("[data-excl]"), inc = e.target.closest("[data-inc]");
@@ -1113,10 +1351,10 @@ const PAGES = {
   pipeline: ["Pipeline", (s) => { gpuMix(s); pipeChart(s); }],
   workers: ["Workers", (s) => { gpuMix(s); table(s); }],
   activity: ["Activity", (s) => events(s)],
-  gpus: ["Free Compute", null], control: ["Control", (s) => renderInflight(s)], rotation: ["Rotation", null],
-  config: ["Configuration", null], protocol: ["Protocol", null], axpipe: ["Pipelines", null],
+  gpus: ["Computers", null], control: ["Control", (s) => renderInflight(s)], rotation: ["Rotation", null],
+  summary: ["Overview", null], config: ["Guarantee", null], certificate: ["Certificate", null], proving: ["Proving ground", null],
 };
-const ALIAS = { "": "overview", dashboard: "overview" };
+const ALIAS = { protocol: "certificate", agora: "certificate", axpipe: "proving", guarantee: "config", computers: "gpus", "": "overview", dashboard: "overview" };
 function render(s) {
   window.LAST_STATE = s;
   window.__last = s;
@@ -1140,8 +1378,8 @@ async function tick() {
     if (!r.ok) throw new Error(r.status);
     render(await r.json());
   } catch (e) {
-    if (window.__proto && window.__proto.state) protoStatus(window.__proto.state);
-    else $("#status").innerHTML = statusHtml("dead", "cannot reach the coordinator · retrying");
+    if (window.__proto) axHeader(window.__proto);
+    else $("#status").innerHTML = statusHtml("dead", "cannot reach the dashboard server · retrying");
   }
   setTimeout(tick, 1000);
 }
@@ -1152,16 +1390,31 @@ tick();
 // key, routing, pages 2 and 3
 // =====================================================================
 let PAGE = "overview";
+const EXPERT = new URLSearchParams(location.search).has("expert");      // Configuration: show the theory's inputs
 const KEY = (() => {
   const q = new URLSearchParams(location.search).get("key");
-  if (q) { sessionStorage.setItem("swarm-key", q); history.replaceState(null, "", location.pathname + location.hash); }
+  if (q) { sessionStorage.setItem("swarm-key", q); history.replaceState(null, "", location.pathname + (EXPERT ? "?expert=1" : "") + location.hash); }
   return sessionStorage.getItem("swarm-key") || "";
 })();
-$("#keyinfo").innerHTML = KEY ? `<span class="status"><span style="color:var(--good)">●</span>Control enabled</span>`
-  : `<span class="status"><span>○</span>Read-only</span>`;
+let KEYOK = !!KEY;                      // false: no key, or the key of an earlier run folder
+function keyInfo() {
+  $("#keyinfo").innerHTML = KEYOK ? `<span class="status"><span style="color:var(--good)">●</span>Control enabled</span>`
+    : KEY ? `<span class="status"><span style="color:var(--critical)">✕</span>Old link</span>` : `<span class="status"><span>○</span>Read-only</span>`;
+}
+const keyHelp = (run) => `${KEY ? "<b>This page was opened with an old link</b>, so it can't start or change anything." : "<b>You can look but not change anything</b>, because this link has no key."} To get the right link, run this in <b>~/idle</b> on the cluster, then open what it prints:<code>echo "${esc(location.origin)}/?key=$(cat runs/${esc(run || "RUN")}/control.key)#config"</code>`;
+async function keyCheck() {             // asks the server, so that a wrong key shows before anything is pressed
+  if (!KEY) return;
+  try {
+    const r = await fetch("api/axiom/ping", { method: "POST", headers: { "Content-Type": "application/json", "X-Key": KEY }, body: "{}" });
+    const ok = r.status !== 403;
+    if (ok !== KEYOK) { KEYOK = ok; keyInfo(); if (cfgLast) cfgSimple(cfgLast); }
+  } catch (e) {}
+}
+keyInfo();
 async function post(path, data) {
   const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Key": KEY }, body: JSON.stringify(data || {}) });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 403) { KEYOK = false; keyInfo(); }
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
 }
@@ -1188,18 +1441,22 @@ function route() {
   if (window.__cluster) renderCluster(window.__cluster);
   if (window.__ctl) renderControl(window.__ctl);
   clusterTick(true); controlTick();
-  if (PAGE === "config") cfgLoad();
-  if (PAGE === "protocol" || PAGE === "axpipe") protoTick(true);
+  if (PAGE === "config") { cfgLoad(); keyCheck(); }
+  if (["certificate", "proving", "summary"].includes(PAGE)) protoTick(true);
 }
 // sidebar: collapse on wide screens (remembered), drawer on narrow ones
 if (localStorage.getItem("swarm-side") === "collapsed") $("#root").classList.add("collapsed");
+const narrow = () => matchMedia("(max-width: 900px)").matches;
+function sideLabel() { const t = $("#root").classList.contains("collapsed") && !narrow() ? "Open the menu" : "Close the menu"; $("#side-toggle").title = t; $("#side-toggle").setAttribute("aria-label", t); }
+sideLabel();
 $("#side-toggle").onclick = () => {
   const r = $("#root");
-  if (matchMedia("(max-width: 900px)").matches) { r.classList.toggle("drawer"); return; }
-  r.classList.toggle("collapsed");
+  if (narrow()) { r.classList.remove("drawer"); return; }
+  r.classList.toggle("collapsed"); sideLabel();
   localStorage.setItem("swarm-side", r.classList.contains("collapsed") ? "collapsed" : "open");
-  setTimeout(() => window.__last && render(window.__last), 200);
+  setTimeout(() => dispatchEvent(new Event("resize")), 220);
 };
+$("#side-open").onclick = (e) => { e.stopPropagation(); $("#root").classList.add("drawer"); };
 document.addEventListener("click", (e) => {
   const r = $("#root");
   if (r.classList.contains("drawer") && !e.target.closest("#side") && !e.target.closest("#side-toggle")) r.classList.remove("drawer");
@@ -1214,7 +1471,7 @@ function renderCluster(c) {
     $("#badge-free").textContent = "?";
     $("#g-note").hidden = false;
     $("#g-note").innerHTML = `${statusHtml("waiting", "cluster view unavailable")}: ${esc(c.reason)}<br>Run the viewer on visu01 ` +
-      `(<code>python swarm/serve_dashboard.py --run-dir runs/&lt;run&gt;</code>) or start the coordinator with <code>--coord-local</code>.`;
+      `(<code>python axiom/serve_dashboard.py --run-dir runs/&lt;run&gt;</code>) or start the coordinator with <code>--coord-local</code>.`;
     $("#g-kpis").innerHTML = ""; $("#g-types").innerHTML = ""; $("#g-nodes").innerHTML = ""; $("#g-plan").innerHTML = ""; $("#g-limits").innerHTML = "";
     return;
   }
@@ -1226,12 +1483,13 @@ function renderCluster(c) {
   if (c.stale_s >= 120) $("#g-note").innerHTML = `${statusHtml("waiting", "snapshot is " + fmt.dur(c.stale_s) + " old")} - no process able to run Slurm commands is refreshing it`;
   $("#g-age").textContent = `updated ${fmt.time(c.t)} by ${c.by || "?"}`;
   const tile = (l, v, sub) => `<div class="card kpi"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+  const AX = !window.__last, incOk = !AX || c.axiom_include;      // an older server would start the wrong kind of worker
   $("#g-kpis").innerHTML =
     tile("Free GPUs on the cluster", free, `on ${nodes.filter((n) => n.free > 0).length} nodes`) +
-    tile("Usable by the swarm", usable, "right state, partition, GPU type allowed") +
+    tile("Usable for training", usable, "right state, partition, GPU type allowed") +
     tile("New job slots", b.slots == null ? "∞" : b.slots, `${b.running} running + ${b.pending} pending of max ${b.max_jobs ?? "∞"}`) +
-    tile("Would be submitted now", `${planG} GPU${planG === 1 ? "" : "s"}`, `${c.plan.length} job(s)` + (c.left > 0 ? ` · ${c.left} GPU(s) left by limits` : "")) +
-    tile("This run holds", `${c.run_gpus} GPU${c.run_gpus === 1 ? "" : "s"}`, `${c.run_jobs.filter((j) => j.kind === "w").length} worker job(s)`);
+    (AX ? "" : tile("Would be submitted now", `${planG} GPU${planG === 1 ? "" : "s"}`, `${c.plan.length} job(s)` + (c.left > 0 ? ` · ${c.left} GPU(s) left by limits` : ""))) +
+    tile("This run holds", `${c.run_gpus} GPU${c.run_gpus === 1 ? "" : "s"}`, `${c.run_jobs.filter((j) => j.kind === "w").length} worker job(s)${AX ? ", and your own machine" : ""}`);
   // by type (bar = free, darker part = usable)
   const types = {};
   for (const n of nodes) { const t = shortGpu(n.gpu); types[t] = types[t] || { free: 0, usable: 0, total: 0, cls: gpuClass(n.gpu) }; types[t].free += n.free; types[t].usable += n.eligible; types[t].total += n.total; }
@@ -1265,7 +1523,7 @@ function renderCluster(c) {
   $("#g-nodes").innerHTML = `<tr><th>node</th><th>GPU</th><th>GPUs</th><th class="num">free</th><th class="num">this run</th><th>state</th><th>partition used</th><th class="num">idle CPUs</th><th>note</th><th></th></tr>` +
     nodes.map((n) => {
       const others = Math.max(0, n.used - n.mine), cls = gpuClass(n.gpu);
-      const note = planned[n.node] ? `<span class="status"><span style="color:var(--good)">▲</span>next harvest takes ${planned[n.node]}</span>` :
+      const note = !AX && planned[n.node] ? `<span class="status"><span style="color:var(--good)">▲</span>next harvest takes ${planned[n.node]}</span>` :
         n.why ? `<span class="muted">${esc(n.why)}</span>` : n.free && !n.eligible ? `<span class="muted">not usable</span>` : "";
       return `<tr><td>${n.node}</td><td><i class="dot" style="background:${slot(cls)}"></i> ${esc(shortGpu(n.gpu))}</td>
         <td><span class="seg" style="width:${Math.max(60, n.total * 16)}px" title="${others} used by others, ${n.mine} this run, ${n.free} free">
@@ -1274,7 +1532,7 @@ function renderCluster(c) {
         <td>${statusHtml(/drain|down|fail|maint/.test(n.state) ? "dead" : /alloc/.test(n.state) ? "leaving" : "ready", n.state)}</td>
         <td>${esc(n.partition || n.partitions.join(","))}</td><td class="num">${n.cpus_idle}</td><td>${note}</td>
         <td><button class="btn-xs" data-inc="${esc(n.node)}" data-kind="gpu" data-max="${n.eligible || 0}" data-gpu="${esc(shortGpu(n.gpu))}"
-          ${KEY && n.eligible > 0 && !n.why ? "" : "disabled"} title="${n.eligible > 0 && !n.why ? "add this node's free GPUs to the running pipeline" : "no usable free GPU on this node"}">Include</button></td></tr>`;
+          ${KEY && incOk && n.eligible > 0 && !n.why ? "" : "disabled"} title="${!incOk ? "restart the dashboard server first" : n.eligible > 0 && !n.why ? "add this node's free GPUs to the running pipeline" : "no usable free GPU on this node"}">Include</button></td></tr>`;
     }).join("");
   if (PAGE === "control") renderJobs(c);
 }
@@ -1439,6 +1697,13 @@ function cfgFill(inputs, recipe) {
   $("#c-pi_max").value = inputs.pi_max == null ? "" : inputs.pi_max;
   for (const k of CFG_REC) $(`#c-${k}`).value = (recipe || {})[k] || "";
 }
+const CFG_TRAIN = ["epochs", "batch_size", "lr", "lora_r"];
+const plainNum = (x) => { const t = String(x); return /e/i.test(t) ? Number(x).toFixed(12).replace(/0+$/, "") : t; };
+function cfgFillTrain(hp) {                    // the training settings in use
+  if (!hp) return;
+  const v = { epochs: hp.epochs, batch_size: hp.batch_size, lr: hp.lr, lora_r: (hp.lora || {}).r };
+  for (const k of CFG_TRAIN) $(`#cf-${k}`).value = v[k] == null ? "" : plainNum(v[k]);
+}
 function cfgRead() {
   const inputs = {}, recipe = {};
   for (const k of CFG_NUM) inputs[k] = Number($(`#c-${k}`).value);
@@ -1449,46 +1714,152 @@ function cfgRead() {
   inputs.pi_table = piFromText($("#c-pi_table").value);
   const pm = $("#c-pi_max").value.trim(); inputs.pi_max = pm ? Number(pm) : null;
   for (const k of CFG_REC) recipe[k] = $(`#c-${k}`).value.trim();
-  return { inputs, recipe };
+  recipe.train = Object.fromEntries(CFG_TRAIN.map((k) => [k, $(`#cf-${k}`).value.trim()]));
+  return { inputs, recipe, series: EXPERT };
 }
+let cfgStage = "setup", cfgRun = "", cfgSaved = null, cfgDirty = false, cfgBusy = false, cfgErr = "";
 async function cfgLoad() {
   if (cfgLoaded) { if (cfgLast) cfgRender(cfgLast); return; }
   try {
     const r = await (await fetch("api/axiom/config", { cache: "no-store" })).json();
-    const sv = r.saved;
-    cfgFill(sv ? sv.inputs : r.defaults.inputs, sv ? sv.recipe.recipe : r.defaults.recipe);
-    if (sv) {
-      // the saved inputs carry the resolved U; show 'auto' again when it came from the recipe
-      if (sv.recipe && sv.recipe.U === sv.inputs.U) $("#c-U").value = "auto";
-      cfgSavedLine(sv);
-    }
+    if (!r.stage) throw new Error("This dashboard server is an older version: stop it (Ctrl-C) and start it again.");
+    cfgStage = r.stage; cfgRun = r.run || "";
+    $("#c-expert").hidden = !EXPERT;
+    cfgTake(r.saved, r.defaults);
+    if (cfgLoaded) return;
     cfgLoaded = true;
-    document.querySelectorAll("#page-config input").forEach((i) => i.addEventListener(i.type === "checkbox" ? "change" : "input", cfgSoon));
+    $("#page-config").addEventListener("input", (e) => {
+      if (e.target.name === "cf-level") $("#c-beta").value = e.target.value;
+      if (e.target.id === "c-hparams") for (const k of CFG_TRAIN) $(`#cf-${k}`).value = "";   // another file: its own values
+      cfgDirty = true; cfgErr = ""; cfgSoon();
+    });
     cfgEval();
-  } catch (e) { $("#c-verdict").textContent = "–"; $("#c-verdict-sub").textContent = "cannot reach the server: " + e.message; }
+  } catch (e) { $("#cf-verdict").textContent = "Cannot load the settings"; $("#cf-problems").innerHTML = `<li>${esc(e.message)}</li>`; }
 }
-function cfgSavedLine(sv) {
-  $("#c-saved").textContent = sv ? `saved ${new Date(sv.saved_t * 1000).toLocaleString()} · ${sv.verdict}` +
-    (sv.approved ? ` · approved for training ${new Date(sv.approved_t * 1000).toLocaleString()}` : " · not approved") +
-    ` · ${sv.sha256.slice(0, 12)}` : "";
-  $("#badge-cfg").textContent = sv ? (sv.approved ? "✓" : sv.verdict === "GO" ? "GO" : "✕") : "";
+function cfgTake(sv, defaults) {               // show a saved configuration (or the defaults)
+  cfgSaved = sv || null;
+  if (sv) {
+    cfgFill(sv.inputs, sv.recipe.recipe); cfgFillTrain(sv.recipe.hparams);
+    if (sv.recipe.U === sv.inputs.U) $("#c-U").value = "auto";     // U came from the recipe
+  } else if (defaults) cfgFill(defaults.inputs, defaults.recipe);
+  cfgDirty = false; cfgBadge(sv);
+}
+function cfgBadge(sv) { $("#badge-cfg").textContent = sv ? (sv.approved ? "✓" : sv.verdict === "GO" ? "" : "!") : ""; }
+// every owner poll: the run moved on, or the calibration wrote its measurements into the configuration
+function cfgSync(p) {
+  if (!cfgLoaded || cfgBusy) return;
+  const changed = p.config && p.config.sha256 !== (cfgSaved || {}).sha256, moved = p.stage && p.stage !== cfgStage;
+  if (moved) cfgStage = p.stage;
+  if (changed) {
+    if (cfgDirty) {                            // keep the edits, take the measured values
+      cfgSaved = p.config;
+      const i = p.config.inputs;
+      for (const k of ["eps", "delta", "kappa", "pots_threshold"]) $(`#c-${k}`).value = i[k];
+      for (const k of CFG_CAL) $(`#c-cal-${k}`).checked = !!(i.calibrated || {})[k];
+    } else cfgTake(p.config);
+    cfgEval();
+  } else if (cfgLast && PAGE === "config") cfgSimple(cfgLast);
 }
 function cfgSoon() { clearTimeout(cfgTimer); cfgTimer = setTimeout(cfgEval, 350); }
 async function cfgEval() {
   const seq = ++cfgSeq;
-  $("#c-verdict-sub").textContent = "computing…";
   try {
     const r = await fetch("api/axiom/evaluate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfgRead()) });
     const j = await r.json();
     if (seq !== cfgSeq) return;                 // a newer edit is on its way
-    cfgLast = j; cfgRender(j);
-  } catch (e) { $("#c-verdict-sub").textContent = "evaluation failed: " + e.message; }
+    cfgLast = j;
+    if (j.recipe.hparams && CFG_TRAIN.every((k) => !$(`#cf-${k}`).value)) cfgFillTrain(j.recipe.hparams);
+    cfgRender(j);
+  } catch (e) { $("#cf-verdict").textContent = "Could not check these settings"; $("#cf-problems").innerHTML = `<li>${esc(e.message)}</li>`; }
 }
 const pct = (x, d = 0) => x == null || !isFinite(x) ? "–" : (100 * x).toFixed(d) + "%";
 const num = (x, d = 2) => x == null ? "–" : !isFinite(x) ? "∞" : Math.abs(x) >= 1e4 ? fmt.n(x, 0) : (+x).toFixed(d);
 const prob = (x) => x == null ? "–" : x === 0 ? "0" : x < 1e-4 ? x.toExponential(1) : x.toFixed(4);
 
+const oneIn = (x) => `1 in ${fmt.n(Math.round(1 / x))}`;
+const outOf10 = (v) => v >= 0.995 ? "Every step" : v < 0.095 ? `About ${Math.max(1, Math.round(100 * v))} in 100 steps` : `About ${Math.round(10 * v)} in 10 steps`;
+function longDur(sec) {
+  const h = sec / 3600, pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  return h < 1 ? pl(Math.max(1, Math.round(h * 60)), "minute") : h < 36 ? pl(Math.round(h), "hour") : pl(+(h / 24).toFixed(1), "day");
+}
+function cfgSimple(j) {
+  const res = j.result, rec = j.recipe, b = res.best, c = res.inputs || {}, pl = res.plain || { problems: res.reasons || [], levels: [], assumed: [] };
+  const go = res.verdict === "GO", st = cfgStage, P = window.__proto || {}, edit = st === "setup", ready = st === "ready";
+  $("#cf-what").disabled = !edit; $("#cf-who").disabled = !(edit || ready); $("#c-n").disabled = !edit; $("#cf-prot").disabled = !(edit || ready);
+  const m = rec.model || {}, d = rec.data || {};
+  const info = (id, ok, text) => { $(id).textContent = text; $(id).classList.toggle("bad", !ok); };
+  info("#cf-model-info", !!m.layers, m.layers ? `Found: ${fmt.bytes(m.bytes)}, ${m.layers} layers` : "No model found in this folder.");
+  info("#cf-data-info", !!d.rows, d.rows ? `Found: ${fmt.n(d.rows)} training examples, up to ${fmt.n(d.seq)} tokens each` : "No prepared training data found in this folder.");
+  // protection levels: rebuilt only when their content changes, so that keyboard focus stays
+  const lv = pl.levels.slice(), beta = Number($("#c-beta").value);
+  if (lv.length && !lv.some((x) => x.beta === beta) && b) lv.push({ beta, name: "Custom", v: b.v, cost: b.cost });
+  const html = lv.map((x) => `<label class="cf-lv"><input type="radio" name="cf-level" value="${x.beta}"${x.beta === beta ? " checked" : ""}><b>${x.name}</b>` +
+    `<span>At most a ${oneIn(x.beta)} chance of a backdoor</span><span>${x.v == null ? "Not reachable with these numbers" : `${outOf10(x.v)} re-checked`}</span></label>`).join("");
+  const box = $("#cf-levels"), sig = JSON.stringify([lv, beta]);
+  if (lv.length && box.dataset.sig !== sig) {        // none while a number is invalid: keep the last ones
+    const had = box.contains(document.activeElement);
+    box.innerHTML = html; box.dataset.sig = sig;
+    if (had) { const r = box.querySelector("input:checked"); if (r) r.focus(); }
+  }
+  // summary
+  const V = { queued: "Waiting for computers", preparing: "Testing the computers", training: "Training in progress", paused: "Training is paused",
+    stopped: "Training stopped", finished: "Training finished" };
+  const v = $("#cf-verdict");
+  const vt = V[st] || (!go ? "Not ready yet" : ready ? "Ready to start" : cfgSaved && !cfgDirty ? "Settings saved" : "These settings work");
+  if (v.textContent !== vt) v.textContent = vt;
+  v.className = "cf-verdict" + (V[st] ? "" : go ? " go" : " nogo");
+  $("#cf-problems").innerHTML = V[st] ? "" : pl.problems.concat(cfgErr && KEYOK ? [cfgErr] : []).map((x) => `<li>${esc(x.charAt(0).toUpperCase() + x.slice(1))}</li>`).join("");
+  const fact = (k, x) => `<div><dt>${k}</dt><dd>${x}</dd></div>`, cal = P.calibration, s = P.state;
+  const hon = cal ? (cal.routes || []).flatMap((r) => r.samples).filter((x) => x.kind === "honest") : [];
+  const est = hon.length && b && (ready || st === "training") ? c.U * hon.reduce((a, x) => a + x.step_s + b.v * x.replay_s, 0) / hon.length : null;
+  $("#cf-facts").innerHTML = b && (go || V[st]) ? (
+    fact("Guarantee", `At most a ${oneIn(c.beta)} chance that a backdoor was planted, if at most ${c.f} of ${c.n} participants cheat`) +
+    fact("Training length", `${fmt.n(c.U)} steps${est ? `, about ${longDur(est)}` : ""}`) +
+    fact("Re-checked by your machine", `${outOf10(b.v)}, picked at random`) +
+    fact("Extra work for your machine", `About ${b.cost < 0.01 ? "1% or less" : pct(b.cost)} of training the model yourself${edit ? " (an estimate until the computers are tested)" : ""}`) +
+    fact("If someone cheats", `Removed ${b.K === 1 ? "the first time they are caught" : `after being caught ${b.K} times`}. On average, at most ${Math.ceil(b.E_Na)} bad step${Math.ceil(b.E_Na) === 1 ? " gets" : "s get"} through first; planting a backdoor is assumed to take ${c.tau} or more.`) +
+    (b.b ? fact("Clean-up at the end", `${fmt.n(b.b)} extra steps on data you trust`) : "")) : "";
+  // one button, following the run
+  const g = $("#cf-go"), unsaved = cfgDirty || !cfgSaved;
+  g.hidden = !(edit || ready);
+  g.textContent = ready ? "Start training" : unsaved ? "Save settings" : "Saved";
+  g.disabled = !KEYOK || !go || cfgBusy || (edit && !unsaved);
+  const dash = `python axiom/serve_dashboard.py --run-dir runs/NEW_NAME`;
+  $("#cf-next").innerHTML = !KEYOK && (edit || ready) ? keyHelp(cfgRun)
+    : edit && !unsaved && go ? `Next, reserve the computers. On the cluster, run:<code>python axiom/launch.py start --run ${esc(cfgRun)}</code>They are tested first. Then come back here to start.`
+    : ready ? "The computers passed their test. Nothing is trained until you start."
+    : st === "queued" ? "The computers were requested and have not started yet."
+    : st === "preparing" ? "Trial steps show whether cheating can be told apart from honest work here. You can start training after that."
+    : st === "paused" ? `The job on your machine has ended. To continue, run:<code>python axiom/launch.py owner --run ${esc(cfgRun)}</code>`
+    : st === "stopped" ? esc((s && s.phase_msg) || "") : st === "training" ? `<a href="#proving">Follow the training</a>` : st === "finished" ? `<a href="#certificate">See the certificate</a>` : "";
+  $("#cf-note").textContent = b && pl.assumed.length ? "The protection is an estimate: how many bad steps a backdoor needs was measured by researchers on a similar model, not on yours." : "";
+  const L = $("#cf-lock");
+  L.hidden = edit;
+  L.innerHTML = ready ? "The computers are set up for this model, data and number of participants. You can still change how many might cheat and the protection level."
+    : `These are the settings ${st === "finished" ? "this training used" : "in use"}; they can no longer be changed. To set up another training, start a dashboard for it: <code>${dash}</code>`;
+}
+async function cfgGo() {
+  if (cfgBusy) return;
+  const start = cfgStage === "ready";
+  clearTimeout(cfgTimer); cfgBusy = true; cfgErr = ""; $("#cf-go").disabled = true; $("#cf-go").textContent = start ? "Starting…" : "Saving…";
+  try {
+    if (cfgDirty || !cfgSaved) {
+      const body = cfgRead(), seen = JSON.stringify(body);
+      const sv = await post("api/axiom/save", body);
+      if (JSON.stringify(cfgRead()) === seen) cfgTake(sv); else { cfgSaved = sv; cfgDirty = true; }
+      if (sv.verdict !== "GO") throw new Error((sv.reasons || []).join("; "));
+      if (start && cfgDirty) throw new Error("you changed a setting meanwhile: press Start again");
+    }
+    if (start) { cfgTake(await post("api/axiom/approve", {})); flash("Training starts in a few seconds"); location.hash = "#proving"; }
+    else flash("Settings saved");
+  } catch (e) { cfgErr = `${start ? "The training did not start" : "Not saved"}: ${e.message}`; flash(KEYOK ? cfgErr : "This page was opened with an old link"); }
+  cfgBusy = false; cfgEval();
+}
+$("#cf-go").onclick = cfgGo;
+
 function cfgRender(j) {
+  cfgSimple(j);
+  if (!EXPERT) return;
   const res = j.result, rec = j.recipe, b = res.best, c = res.inputs || {};
   const go = res.verdict === "GO";
   $("#c-verdict").textContent = res.verdict; $("#c-verdict").className = "v " + (go ? "go" : "nogo");
@@ -1497,7 +1868,6 @@ function cfgRender(j) {
     : "training cannot start with this configuration";
   $("#c-reasons").innerHTML = (res.reasons || []).map((r) => `<li>✕ ${esc(r)}</li>`).join("") +
     (res.warnings || []).map((w) => `<li class="warn">! ${esc(w)}</li>`).join("");
-  $("#c-save").disabled = !KEY; $("#c-approve").disabled = !KEY;
   const fig = (l, v, s) => `<div class="fig"><div class="label">${l}</div><div class="value">${v}</div><div class="sub" title="${esc(String(s || "").replace(/<[^>]*>/g, ""))}">${s || "&nbsp;"}</div></div>`;
   $("#c-figs").innerHTML = b ? (
     fig("Audit rate v", pct(b.v), `minimum v* = ${pct(b.v_star, 1)} for β = ${c.beta}`) +
@@ -1592,23 +1962,9 @@ function cfgChart(sel, pts, o) {
   hit.addEventListener("mouseleave", hideTip);
   if (o.zero && o.zero[1] != null) el("text", { x: m.l + 4, y: m.t + 10, "font-size": 11, fill: ink }, svg).textContent = `ε = 0: ${pct(o.zero[1], 1)}`;
 }
-$("#c-save").onclick = async () => {
-  try { const sv = await post("api/axiom/save", cfgRead()); cfgSavedLine(sv); flash(`configuration saved: ${sv.verdict}`); }
-  catch (e) { flash("save refused: " + e.message); }
-};
-$("#c-approve").onclick = async () => {
-  if (!confirm("Approve the SAVED configuration for training? The owner will refuse to train with any other.")) return;
-  try {
-    const sv = await post("api/axiom/approve", {}); cfgSavedLine(sv);
-    const st = window.__proto && window.__proto.state;
-    flash(!st ? "approved, but no owner is running yet: when it starts it calibrates, which asks for approval again"
-      : st.phase === "waiting for approval" ? "approved: the owner starts training within seconds (see Protocol)" : `approved (owner: ${st.phase})`);
-  }
-  catch (e) { flash("approval refused: " + e.message); }
-};
 
 // =====================================================================
-// Protocol page (Axiom owner)
+// Proving ground and Certificate pages (Axiom owner)
 // =====================================================================
 const PHASE = { training: ["good", "●"], calibrating: ["warning", "◌"], "waiting for approval": ["warning", "◑"],
   "waiting for stages": ["warning", "◌"], starting: ["warning", "◌"], cleaning: ["good", "●"], done: ["good", "✓"] };
@@ -1617,35 +1973,520 @@ function protoAge(s) {               // seconds since the owner's side last show
   const t = Math.max(s.now || 0, (L.progress && L.progress.t) || 0, s.current ? 0 : 0);
   return Date.now() / 1000 - t;
 }
+// run name and status in the header, for an Axiom run
+const AX_STAGE = { setup: ["waiting", "Not started"], queued: ["waiting", "Waiting for computers"], paused: ["dead", "Paused"],
+  stopped: ["dead", "Stopped"], finished: ["ready", "Finished"], preparing: ["waiting", "Testing the computers"],
+  ready: ["waiting", "Ready to start"] };
+function axHeader(p) {
+  if (window.__last) return;
+  if (p.run) $("#title").textContent = p.run;
+  const a = AX_STAGE[p.stage];
+  if (a) $("#status").innerHTML = statusHtml(a[0], a[1] + (p.stage === "preparing" && calPct(p) ? ` · ${calPct(p)}` : ""));
+  else if (p.state) protoStatus(p.state);
+}
+const calPct = (p) => { const K = calibOf(p); return K.long ? "" : `${Math.floor(K.pct)}%`; };
 function protoStatus(s) {
+  if (window.__proto && AX_STAGE[window.__proto.stage]) return axHeader(window.__proto);
   const [c, i] = PHASE[s.phase] || ["warning", "•"];
-  const stale = protoAge(s) > (s.current ? 900 : 120);
+  const stale = protoAge(s) > 180;
   $("#status").innerHTML = stale ? statusHtml("dead", `owner silent for ${fmt.dur(Date.now() / 1000 - s.now)}`)
-    : `<span class="status"><span style="color:var(--${c})">${i}</span>owner · ${esc(s.phase)}${s.phase === "training" && s.U ? ` · ${s.D}/${s.U}` : ""}</span>`;
+    : `<span class="status"><span style="color:var(--${c})">${i}</span>${s.phase === "training" && s.U ? `Training · ${Math.floor(100 * s.D / s.U)}%` : esc(s.phase.charAt(0).toUpperCase() + s.phase.slice(1))}</span>`;
 }
 let protoT = null;
 async function protoTick(force) {
   clearTimeout(protoT);
   try {
-    const r = await fetch("api/axiom/owner", { cache: "no-store" });
+    const at = PAGE, r = await fetch(`api/axiom/owner${at === "certificate" ? "" : "?tail=40"}`, { cache: "no-store" });
     if (r.ok) {
-      window.__proto = await r.json(); window.__protoAt = Date.now() / 1000;
-      if (PAGE === "protocol") renderProto(window.__proto);
-      if (PAGE === "axpipe") renderAxPipe(window.__proto);
+      const got = await r.json();
+      if (at !== PAGE && ["certificate", "proving", "summary"].includes(PAGE)) return void (protoT = setTimeout(protoTick, 0));
+      window.__proto = got; window.__protoAt = Date.now() / 1000;
+      if (PAGE === "certificate") { renderEvidence(window.__proto); if (EXPERT) renderProto(window.__proto); }
+      if (PAGE === "proving") renderProving(window.__proto);
+      if (PAGE === "summary") ovTick();
+      certTick();
+      cfgSync(window.__proto);
       // an Axiom run without a swarm coordinator: hide the swarm pages
-      $("#root").classList.toggle("axiom-mode", !!window.__proto.state && !window.__last);
-      if ($("#root").classList.contains("axiom-mode") && ["overview", "training", "pipeline", "workers", "activity", "control", "rotation"].includes(PAGE)) location.hash = "#protocol";
+      $("#root").classList.toggle("axiom-mode", !window.__last);
+      if ($("#root").classList.contains("axiom-mode") && ["overview", "training", "pipeline", "workers", "activity", "control", "rotation"].includes(PAGE)) location.hash = window.__proto.stage === "setup" ? "#config" : ["queued", "preparing", "ready"].includes(window.__proto.stage) ? "#proving" : "#summary";
     }
   } catch (e) {}
   const s = window.__proto && window.__proto.state;
-  if (s) { $("#badge-proto").textContent = s.phase === "training" ? `${s.D}/${s.U}` : s.phase === "done" ? "✓" : "◌"; if (!window.__last) protoStatus(s); }
-  protoT = setTimeout(protoTick, PAGE === "axpipe" ? 1000 : PAGE === "protocol" ? 2000 : 8000);
+  if (s) { $("#badge-proto").textContent = s.phase === "training" && s.U ? `${Math.floor(100 * s.D / s.U)}%` : s.phase === "done" ? "✓" : window.__proto.stage === "preparing" ? calPct(window.__proto) || "◌" : "◌"; }
+  if (window.__proto) axHeader(window.__proto);
+  clearTimeout(protoT); protoT = setTimeout(protoTick, PAGE === "proving" ? 1000 : PAGE === "certificate" || PAGE === "summary" ? 3000 : 8000);
+}
+const median = (a) => { const b = a.slice().sort((x, y) => x - y), n = b.length; return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : null; };
+const many = (n, one, more) => `${fmt.n(n)} ${n === 1 ? one : more || one + "s"}`;
+const when = (t) => new Date(t * 1000).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const setText = (q, t) => { const n = $(q); if (n.textContent !== t) n.textContent = t; };
+const setHtml = (q, h) => { const n = $(q); if (n.__h !== h) { n.innerHTML = h; n.__h = h; } };   // redraw only what changed
+function whyFailed(w) {
+  return /failed delivery/.test(w || "") ? "did not hand over its result" : /invalid commitment/.test(w || "") ? "sent an invalid report"
+    : "its result did not match when your machine redid the step";
+}
+// what the owner knows about the run's health; never uses the experiment's ground truth
+function agoraFacts(p) {
+  const s = p.state || {}, sum = p.summary || { people: {}, first: [] }, cfg = (p.config || {}).inputs || {};
+  const failed = new Set(Object.keys(sum.people).filter((i) => sum.people[i].failed > 0));
+  const ok = (p.ledger || []).filter((e) => e.verdict === "accept" && e.loss != null && !failed.has(e.leader));
+  const first = sum.first.filter((x) => !failed.has(x[0])).slice(0, 20).map((x) => x[1]);
+  const L = ok.map((e) => e.loss), n = L.length;
+  const suspect = [...failed].reduce((a, i) => a + sum.people[i].unchecked, 0);
+  const checks = Object.values(sum.people).reduce((a, x) => a + x.checked, 0);
+  return { s, sum, cfg, failed, ok, suspect, checks, removed: (s.trust || []).filter((x) => x.excluded).length,
+    start: median(first), now: median(L.slice(-40)), before: n >= 100 ? median(L.slice(-80, -40)) : null, n };
+}
+const tooOld = (p) => !p.stage || p.summary === undefined || (p.summary && p.summary.squares === undefined);
+const OLD = "This dashboard server is an older version: stop it (Ctrl-C) and start it again.";
+// ---------- the certificate
+let certRaw = "", CERT = null, certT = 0;
+async function certTick() {
+  const st = (window.__proto || {}).stage;
+  if (PAGE !== "certificate" && !(["finished", "training"].includes(st) && Date.now() - certT > 60000)) return;
+  if (PAGE !== "certificate" && CERT && CERT.stage === st && st === "finished") return;
+  certT = Date.now();
+  try {
+    const r = await fetch("api/axiom/certificate", { cache: "no-store" });
+    if (!r.ok) throw 0;
+    certRaw = await r.text(); CERT = JSON.parse(certRaw);
+  } catch (e) { if (!CERT && PAGE === "certificate") setText("#ct-lead", tooOld(window.__proto || {}) ? OLD : "The certificate could not be read. Trying again."); return; }
+  setText("#badge-cert", { certified: "✓", refused: "!", draft: "" }[CERT.status]);
+  if (PAGE === "certificate") renderCert();
+}
+const day = (t) => new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+function renderCert() {
+  const C = CERT, b = C.body, q = b.claim, n = b.counts, st = C.status, U = ((window.__proto || {}).state || {}).U || (b.inputs || {}).U || 0;
+  const began = n.steps > 0;
+  setText("#ct-lead", st === "certified" ? "Issued. Download it and hand it to your buyers with the model." : st === "refused" ? "This training can't be certified. The conditions that failed are marked on the right."
+    : "Proof for your buyers that this model was trained under watch. It fills in as the training goes, and is issued only if every condition holds.");
+  const bad = C.checks.filter((x) => x.state === "fail"), odds = q.beta ? oneIn(q.beta) : "";
+  const claim = !q.beta ? "Choose your guarantee first. It will be written here."
+    : st === "refused" ? `No promise is made about backdoors, because ${bad.length === 1 ? "a condition" : `${bad.length} conditions`} of the guarantee failed.`
+      : st === "certified" ? `There is at most a <b>${odds}</b> chance that cheaters planted a backdoor in this model during its training, if no more than ${q.f} of the ${q.n} participants cheated.`
+        : `If every condition holds at the end, it will promise at most a <b>${odds}</b> chance that cheaters planted a backdoor during training, if no more than ${q.f} of the ${q.n} participants cheat.`;
+  const name = esc(b.model.name || "Your model"), num = (k, v, s) => `<div><dt>${k}</dt><dd>${v}${s ? ` <small>${s}</small>` : ""}</dd></div>`, fp = (k, v) => v ? `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>` : "";
+  const art = $("#cert"); art.dataset.status = st;
+  setHtml("#cert", `<div class="kind">${{ certified: "✓ Axiom certified", refused: "✕ Not certified", draft: "◌ Draft, not issued yet" }[st]}${b.experiment_cheaters ? " (test run)" : ""}</div>` +
+    `<h2>${st === "refused" ? "Training record" : "Certificate of Verified Training"}</h2><p class="of">${name}${b.data.examples ? `, fine-tuned on ${fmt.n(b.data.examples)} examples` : ""}</p><p class="claim">${claim}</p>` +
+    (began ? `<dl class="cert-nums">${num("Training steps", fmt.n(n.updates), st === "draft" ? `of ${fmt.n(U)}` : "")}${num("Results re-checked", fmt.n(n.rechecked), `of ${fmt.n(n.steps)}`)}${num("Cheaters caught", fmt.n(n.caught), `of ${fmt.n(q.n)} participants`)}${num("Suspect steps", fmt.n(n.suspect_updates), `limit ${fmt.n(q.tau)}`)}</dl>` : "") +
+    (q.beta ? `<div class="cert-low"><div><h3>What this covers</h3><ul>${b.limits.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div><div><h3>${C.id ? `No. ${C.id.slice(0, 16).replace(/(.{4})(?=.)/g, "$1 ")}` : "Fingerprints"}</h3><dl>` +
+      (b.finished ? `<div><dt>Training finished</dt><dd>${day(b.finished)}</dd></div>` : "") + fp("Trained model (sha256)", b.final.adapters_sha256) + fp("Training record (sha256)", b.final.ledger_sha256) + fp("Original model", b.model.fingerprint) + fp("Training data (sha256)", b.data.sha256) + `</dl></div></div>` : ""));
+  setText("#ct-title", st === "certified" ? "Every condition held" : st === "refused" ? "Why it can't be certified" : "What it takes");
+  const IC = { ok: ["✓", "Met"], wait: ["◌", "Not settled yet"], fail: ["✕", "Failed"] };
+  const list = st === "refused" ? bad.concat(C.checks.filter((x) => x.state !== "fail")) : C.checks;
+  setHtml("#ct-checks", list.map((x) => `<li class="${x.state}"><span class="ic" role="img" aria-label="${IC[x.state][1]}">${IC[x.state][0]}</span><b>${esc(x.label)}</b><small>${esc(x.detail)}</small></li>`).join(""));
+  setHtml("#ct-act", st === "certified" ? `<button class="primary big" id="ct-down">Download certificate</button><button class="big" id="ct-print">Print or save as PDF</button>` : "");
+}
+$("#ct-act").addEventListener("click", (e) => {
+  if (e.target.id === "ct-print") print();
+  if (e.target.id !== "ct-down") return;
+  // the server's JSON goes in untouched: the certificate's number is the sha256 of its body
+  const html = `<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Axiom certificate · ${esc(CERT.body.run)}</title><style>body{margin:0;background:#fff;padding:24px}.cert{max-width:960px;margin:0 auto}@media print{body{padding:0}@page{size:A4 landscape;margin:8mm}}${$("#cert-css").textContent}</style></head><body>${$("#cert").outerHTML}<script type="application/json" id="cert-data">${certRaw.replace(/</g, "\\u003c")}<\/script></body></html>`;
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], { type: "text/html" })); a.download = `axiom-certificate-${CERT.body.run}.html`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+function renderEvidence(p) {
+  $("#ag-expert").hidden = !EXPERT;
+  const F = agoraFacts(p), s = F.s, st = p.stage, c = s.current, U = s.U || F.cfg.U, body = !tooOld(p) && F.sum.t_first != null;
+  $("#ag-body").hidden = !body;
+  if (!body) return;
+  const drop = F.start ? 1 - F.now / F.start : 0, flat = F.before != null && F.now > F.before * 0.99, few = F.n < 40;
+  setText("#ag-learn", few ? "Is the model learning? Too early to tell" : drop < -0.05 ? "The model is getting worse" : drop < 0.02 ? "The model is not clearly learning" : flat ? "The model learned, and is now steady" : "The model is learning");
+  setText("#ag-fell", few ? (U < 40 ? `This training has only ${many(U, "step")}. It takes about 40 to see a trend.` : "Clear after about 40 steps.")
+    : `Its error on the training examples went from ${F.start.toFixed(2)} to ${F.now.toFixed(2)}${drop > 0 ? ` (${(100 * drop).toFixed(0)}% lower)` : ""}. Lower is better.`);
+  agoraChart(F);
+  const rows = (s.trust || []).map((x) => ({ ...x, ...(F.sum.people[x.id] || { steps: 0, checked: 0, failed: 0, silent: 0 }) })).sort((a, b) => a.excluded - b.excluded || a.id.localeCompare(b.id, undefined, { numeric: true }));
+  setHtml("#ag-people", `<tr><th>Name</th><th>Status</th><th class="num">Steps</th><th>Re-checks</th></tr>` + rows.map((x) => {
+    const status = x.excluded ? statusHtml("dead", "Removed") : st === "training" && c && c.leader === x.id ? statusHtml("ready", "<b>Working now</b>") : x.failed ? statusHtml("leaving", "Caught, warned") : x.silent ? statusHtml("leaving", "Sometimes silent") : statusHtml("ready", "Taking part");
+    return `<tr class="${x.excluded ? "out" : ""}"><td>${esc(x.id)}</td><td>${status}</td><td class="num">${fmt.n(x.steps)}</td><td>${!x.checked && !x.failed ? "none yet" : x.failed ? `${fmt.n(x.failed)} failed` : `${fmt.n(x.checked)}, all passed`}</td></tr>`;
+  }).join(""));
+  const log = [[F.sum.t_first, "Training started."]], K = s.K || 1, seen = {};
+  for (const e of p.ledger || []) {
+    const t = (e.t0 || 0) + (e.seconds || 0);
+    if (e.verdict === "reject") { seen[e.leader] = (seen[e.leader] || 0) + 1;
+      log.push([t, `<b>${esc(e.leader)}</b> was caught${seen[e.leader] >= K ? " and removed" : ""}: ${whyFailed(e.why)}. Step ${fmt.n(e.D + 1)} was redone by someone else.`]); }
+    if (e.verdict === "timeout") log.push([t, `<b>${esc(e.leader)}</b> did not answer. Step ${fmt.n(e.D + 1)} was given to someone else.`]);
+  }
+  if (st === "finished") log.push([F.sum.t_last, `Training finished: all ${fmt.n(U)} steps are done.`]);
+  if (st === "stopped") log.push([F.sum.t_last, "Training stopped: no participant was left."]);
+  setHtml("#ag-log", log.reverse().slice(0, 30).map(([t, m]) => `<li><time>${when(t)}</time><span>${m}</span></li>`).join(""));
+}
+// ---------- proving ground
+const PV = { sel: null, follow: true, att: null, data: {}, U: -1, cls: [], focus: 0 };
+const passesOf = (tr) => { const S = tr.stages.length; return Math.min(100, 100 * tr.ev.length / (tr.n_mb * (2 * S - 1) + S)); };
+// ---------- overview
+const OV = { S: null, sig: "", t: 0, at: "", range: 0, show: { mb: true, step: true, ev: true } };
+async function ovTick() {
+  const st = window.__proto.state || {}, at = [st.D, st.t, window.__proto.stage].join();      // the finished steps only change with the record; the running one comes with the page's own updates
+  if (OV.S && at === OV.at && Date.now() - OV.t < 12000) { renderSummary(window.__proto); return; }
+  OV.at = at; OV.t = Date.now();
+  try {
+    const r = await fetch("api/axiom/series", { cache: "no-store" });
+    OV.S = r.ok ? await r.json() : null; OV.old = !r.ok;
+  } catch (e) {}
+  if (PAGE === "summary") renderSummary(window.__proto);
+}
+function renderSummary(p) {
+  const s = p.state || {}, st = p.stage, cfg = (p.config || {}).inputs || {}, S = OV.S || { steps: [], checks: [], evals: [] }, L = p.leaders || {}, sum = p.summary || { people: {} };
+  const U = s.U || cfg.U || 0, D = s.D || 0, n = S.steps.length, last = S.steps.slice(-10), avg = (k) => { const a = last.map((x) => x[k]).filter(Boolean); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; };
+  const train = avg(3), all = avg(4), T = S.T || (p.plan || {}).T, tok = s.B && T ? s.B * T : null, left = all && U ? all * (U - D) : null, ev = S.evals, e1 = ev[ev.length - 1];
+  const people = Object.values(sum.people), checked = people.reduce((a, x) => a + x.checked, 0), done = people.reduce((a, x) => a + x.steps - x.silent, 0), caught = people.filter((x) => x.failed).length;
+  setText("#ov2-title", p.run || "Overview");
+  setText("#ov2-sub", OV.old ? "This dashboard server is an older version: stop it (Ctrl-C) and start it again." : { setup: "Not started yet. Choose your guarantee to begin.", queued: "Waiting for computers.", preparing: "Testing the computers before training.", ready: "Ready. Start the training from the Guarantee page.",
+    training: `Training${left > 0 ? `, about ${longDur(left)} left` : ""}.`, paused: "Training is paused.", stopped: "Training stopped: no participant is left.", finished: "Training finished." }[st] || "");
+  const first = S.steps.slice(0, 10).map((x) => x[1]), recent = S.steps.slice(-10).map((x) => x[1]), m1 = median(first), m2 = median(recent);
+  const move = (a, b) => a == null || b == null ? "" : Math.abs(b / a - 1) < 0.0005 ? "same as at the start" : `${Math.abs(100 * (b / a - 1)).toFixed(1)}% ${b < a ? "lower" : "higher"} than at the start`;
+  const cell = (k, v, d) => `<div><span>${k}</span><b>${v}</b><em>${d || "&nbsp;"}</em></div>`, pc = (a, b) => b ? `${Math.round(100 * a / b)}%` : "";
+  const live = st === "training" && L.trace && L.trace.kind === "train" && s.current && L.trace.t === s.current.t ? L.trace : null, ll = live ? Object.entries(live.losses || {}).map(([k, v]) => [+k, v]).sort((a, b) => a[0] - b[0]) : [], lf = live ? (live.ev || []).filter((x) => x[0] === 0 && x[1] >= 0 && (x[2] === "B" || x[2] === "L")).map((x) => x[4]).sort((a, b) => a - b) : [];
+  // the newest mini-batch: of the running step, else of the last finished one
+  const done1 = n ? S.steps[n - 1] : null, rate = !tok ? null : live && lf.length ? ovRate(lf, live.D, live.n_mb, tok / live.n_mb).pop() : done1 && done1[6] ? ovRate(done1[6], done1[0], done1[6].length, tok / done1[6].length).pop() : null;
+  setHtml("#ov2-nums", [
+    cell("Steps", `${fmt.n(D)} <small>of ${fmt.n(U)}</small>`, U ? `${Math.floor(100 * D / U)}% done` : ""),
+    cell("Training loss", n ? S.steps[n - 1][1].toFixed(3) : "–", n >= 20 ? move(m1, m2) : "last step"),
+    cell("Held-out loss", e1 ? e1[1].toFixed(3) : "–", e1 ? (ev.length > 1 && ev[0][0] === 0 ? move(ev[0][1], e1[1]) : `after ${many(e1[0], "step")}`) : "not measured in this run yet"),
+    cell("Throughput per mini-batch", rate || (train && tok) ? `${fmt.n(rate ? rate[1] : tok / train)} <small>tokens/s</small>` : "–", rate ? `step ${rate[2]}, mini-batch ${rate[3]} of ${rate[4]}` : train && tok ? "average of whole steps" : ""),
+    cell("Time per step", all ? fmt.dur(all) : "–", all ? "with re-checks, last 10 steps" : ""),
+    cell("Re-checked", fmt.n(checked), done ? `${pc(checked, done)} of results${s.v ? `, plan ${Math.round(100 * s.v)}%` : ""}` : s.v || (p.config || {}).policy ? `plan ${Math.round(100 * (s.v || p.config.policy.v))}% of results` : ""),
+    cell("Cheaters caught", fmt.n(caught), cfg.f != null ? `planned for up to ${cfg.f} of ${cfg.n}` : ""),
+    cell("Computers", fmt.n((L.workers || []).length), (() => { const k = {}; for (const w of L.workers || []) { const g = shortGpu(w.gpu); k[g] = (k[g] || 0) + 1; } return Object.entries(k).map(([g, c]) => `${c} ${esc(g)}`).join(", "); })()),
+  ].join(""));
+  const sig = [n, ev.length, S.checks.length, ll.length, lf.length, live && live.t, OV.range, JSON.stringify(OV.show), innerWidth, $("#ov2-loss").clientWidth, css("--bg")].join();
+  if (sig === OV.sig) return;
+  OV.sig = sig;
+  for (const b of document.querySelectorAll("#ov2-range button")) b.setAttribute("aria-pressed", +b.dataset.r === OV.range);
+  ovLoss(S, live, ll); ovDist(S, s.threshold || cfg.pots_threshold);
+}
+const OVK = { mb: `<svg viewBox="0 0 18 12"><path d="M1 8l3-5 3 6 3-7 3 6 4-4" fill="none" stroke="var(--accent)" stroke-width="1.1" opacity=".6"/></svg>`,
+  step: `<svg viewBox="0 0 18 12"><path d="M1 6h16" stroke="var(--accent)" stroke-width="2.2"/></svg>`, ev: `<svg viewBox="0 0 18 12"><path d="M1 6h16" stroke="var(--back)" stroke-width="1.6"/><path d="M9 2l4 4-4 4-4-4z" fill="var(--back)"/></svg>` };
+// the steps in view: the whole run, or the last few
+const ovFrom = (x1) => OV.range ? Math.max(0, Math.ceil(x1) - OV.range) : 0;
+const ovLine = (svg, pts, X, y, col, w, op = 1) => pts.length && el("path", { d: pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(""), fill: "none", stroke: col, "stroke-width": w, "stroke-linejoin": "round", opacity: op }, svg);
+const ovDots = (svg, pts, X, y, col, r, op = 1) => { for (const p of pts) el("circle", { cx: X(p[0]), cy: y(p[1]), r, fill: col, opacity: op }, svg); };
+function ovHover(svg, m, W, H, x0, x1, X, pick) {
+  const line = el("line", { y1: m.t, y2: H - m.b, stroke: css("--axis"), opacity: 0 }, svg), hit = el("rect", { x: m.l, y: 0, width: Math.max(1, W - m.l - m.r), height: H - m.b, fill: "transparent" }, svg);
+  hit.addEventListener("mousemove", (e) => {
+    const r = pick(x0 + (e.clientX - svg.getBoundingClientRect().left - m.l) / (W - m.l - m.r) * (x1 - x0)); if (!r) return;
+    line.setAttribute("x1", X(r[0])); line.setAttribute("x2", X(r[0])); line.setAttribute("opacity", 1); showTip(r[1], e);
+  });
+  hit.addEventListener("mouseleave", () => { line.setAttribute("opacity", 0); hideTip(); });
+}
+const ovNear = (a, at) => a.length ? a.reduce((p, x) => Math.abs(x[0] - at) < Math.abs(p[0] - at) ? x : p) : null;
+function ovLoss(S, live, ll) {
+  const svg = $("#ov2-loss"), sh = OV.show; let mbs = []; clear(svg);
+  for (const x of S.steps) if (x[2]) x[2].forEach((v, i) => mbs.push([x[0] + (i + 1) / x[2].length, v, x[0] + 1, i + 1, x[2].length]));
+  if (live) ll.forEach(([i, v]) => mbs.push([live.D + (i + 1) / live.n_mb, v, live.D + 1, i + 1, live.n_mb]));
+  setHtml("#ov2-leg", [["mb", "Each mini-batch"], ["step", "Each step"], ["ev", "Held-out examples"]].map(([k, t]) => `<button data-k="${k}" aria-pressed="${sh[k]}">${OVK[k]}${t}</button>`).join(""));
+  const miss = [!mbs.length && "each mini-batch", !S.evals.length && "held-out examples"].filter(Boolean);
+  setText("#ov2-note", S.steps.length && miss.length ? `Not recorded in this run yet: the loss on ${miss.join(" and on ")}.` : S.evals.length ? `Every mini-batch has different examples, so its loss jumps around; the step line is their average. Held-out: ${fmt.n(S.evals[0][2])} examples the model never trains on, measured by your own machine.` : "");
+  let st = S.steps.map((x) => [x[0] + 1, x[1], x]), ev = S.evals;
+  if (!st.length && !mbs.length && !ev.length) { el("text", { x: 0, y: 24 }, svg).textContent = "Appears with the first training step."; return; }
+  const x1 = Math.max(1, ...st.slice(-1).map((x) => x[0]), ...mbs.slice(-1).map((x) => x[0]), ...ev.slice(-1).map((x) => x[0])), x0 = ovFrom(x1), seen = (x) => x[0] >= x0;
+  mbs = mbs.filter(seen); st = st.filter(seen); ev = ev.filter(seen);
+  const vs = [...(sh.step ? st : []), ...(sh.ev ? ev : [])].map((x) => x[1]), q = mbs.map((x) => x[1]).sort((a, b) => a - b), cut = q.length > 400 ? 0.01 : 0;      // in a long run, a few extreme mini-batches must not flatten the curves
+  if (sh.mb && q.length) vs.push(q[Math.floor(cut * q.length)], q[Math.min(q.length - 1, Math.floor((1 - cut) * q.length))]);
+  if (!vs.length) return;
+  let lo = Math.min(...vs), hi = Math.max(...vs); const pad = (hi - lo) * 0.08 || 0.05; lo -= pad; hi += pad;
+  const m = { l: 46, r: 16, t: 10, b: 34 }, { X, Y, W, H } = protoAxes(svg, x0, x1, lo, hi, m, false, (t) => t.toFixed(2), "steps"), c = css("--accent"), o = css("--back"), y = (v) => Y(Math.min(hi, Math.max(lo, v)));
+  if (sh.mb) { ovLine(svg, mbs, X, y, c, mbs.length > 1500 ? 0.6 : 1.1, mbs.length > 1500 ? 0.2 : 0.6); if (mbs.length <= 330) ovDots(svg, mbs, X, y, c, 1.9, 0.7); }
+  if (sh.step) { ovLine(svg, st, X, y, c, 2.4); if (st.length <= 60) ovDots(svg, st, X, y, c, 3.6); }
+  if (sh.ev) { ovLine(svg, ev, X, y, o, 1.6); for (const x of ev) { const a = X(x[0]), b = y(x[1]); el("path", { d: `M${a},${b - 5}l5,5l-5,5l-5,-5z`, fill: o, stroke: css("--surface-1"), "stroke-width": 1.5 }, svg); } }
+  svg.setAttribute("aria-label", `Training loss over ${S.steps.length} steps` + (st.length ? `, from ${st[0][1].toFixed(3)} to ${st[st.length - 1][1].toFixed(3)}` : ""));
+  ovHover(svg, m, W, H, x0, x1, X, (at) => {
+    const g = sh.mb ? ovNear(mbs, at) : null, a = g ? st.find((x) => x[0] === g[2]) : ovNear(st, at), b = ovNear(ev, at), k = g || a || b; if (!k) return null;
+    return [k[0], (g ? `Step <b>${g[2]}</b>, mini-batch ${g[3]} of ${g[4]}: <b>${g[1].toFixed(4)}</b><br>` : "") + (a ? `Whole step ${a[0]}, by ${esc(a[2][5])}: <b>${a[1].toFixed(4)}</b><br>` : "") + (b ? `Held-out, after ${many(b[0], "step")}: <b>${b[1].toFixed(4)}</b>` : "")];
+  });
+}
+// Throughput after each mini-batch: the tokens of the last 4 finished ones over the time they took (several are in the
+// pipeline at once and finish in bursts, so one gap alone means little).
+function ovRate(fin, D, n, per) {
+  return fin.map((f, i) => { const j = i - 4, t = f - (j >= 0 ? fin[j] : 0); return [D + (i + 1) / n, t > 0 ? Math.min(4, i + 1) * per / t : null, D + 1, i + 1, n]; }).filter((x) => x[1] != null);
+}
+$("#ov2-range").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; OV.range = +b.dataset.r; renderSummary(window.__proto); });
+$("#ov2-leg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; OV.show[b.dataset.k] = !OV.show[b.dataset.k]; renderSummary(window.__proto); $(`#ov2-leg [data-k=${b.dataset.k}]`).focus(); });
+function ovDist(S, thr) {
+  const svg = $("#ov2-dist"), P = S.checks.filter((x) => x[2] != null), zero = P.filter((x) => x[2] === 0).length, none = S.checks.length - P.length; clear(svg);
+  setHtml("#ov2-dleg", `<span><svg viewBox="0 0 18 12"><circle cx="9" cy="6" r="4" fill="var(--done)"/></svg>Passed</span><span><svg viewBox="0 0 18 12"><path d="M5 2l8 8M13 2l-8 8" stroke="var(--critical)" stroke-width="2.4"/></svg>Rejected</span><span><svg viewBox="0 0 18 12"><path d="M1 6h16" stroke="var(--text-secondary)" stroke-width="1.6" stroke-dasharray="4 3"/></svg>Limit</span>`);
+  setText("#ov2-dnote", [zero && `${many(zero, "result")} on the "same" line matched your machine's exactly.`, none && `${many(none, "re-check")} failed before a distance could be measured.`].filter(Boolean).join(" "));
+  if (!P.length) { el("text", { x: 0, y: 24 }, svg).textContent = "Appears with the first re-check."; return; }
+  const pos = P.map((x) => x[2]).filter((d) => d > 0).concat(thr > 0 ? [thr] : []), W = svg.clientWidth || 900, H = 300, m = { l: 62, r: 16, t: 12, b: 34 };
+  const e0 = Math.floor(Math.log10(Math.min(...pos, 1e-2))), e1 = Math.ceil(Math.log10(Math.max(...pos, 1))), floor = zero ? 26 : 0, x1 = Math.max(2, ...P.map((x) => x[0] + 1));
+  const X = (t) => m.l + (t - 0) / x1 * (W - m.l - m.r), Y = (d) => d > 0 ? m.t + (e1 - Math.log10(d)) / (e1 - e0) * (H - m.t - m.b - floor) : H - m.b - 4, gr = css("--grid"), pct = (d) => `${+(100 * d).toPrecision(1)}%`;
+  for (let k = e0; k <= e1; k++) { el("line", { x1: m.l, x2: W - m.r, y1: Y(10 ** k), y2: Y(10 ** k), stroke: gr }, svg); el("text", { x: m.l - 8, y: Y(10 ** k) + 4, "text-anchor": "end" }, svg).textContent = pct(10 ** k); }
+  if (zero) { el("line", { x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0), stroke: gr }, svg); el("text", { x: m.l - 8, y: Y(0) + 4, "text-anchor": "end" }, svg).textContent = "same"; }
+  for (const t of niceTicks(0, x1, 6).filter(Number.isInteger)) el("text", { x: X(t), y: H - m.b + 18, "text-anchor": "middle" }, svg).textContent = t;
+  el("text", { x: (W + m.l) / 2, y: H - 2, "text-anchor": "middle" }, svg).textContent = "results, in order";
+  if (thr > 0) { el("line", { x1: m.l, x2: W - m.r, y1: Y(thr), y2: Y(thr), stroke: css("--text-secondary"), "stroke-width": 1.5, "stroke-dasharray": "5 4" }, svg); el("text", { x: W - m.r, y: Y(thr) - 6, "text-anchor": "end" }, svg).textContent = `limit ${+(100 * thr).toPrecision(2)}%`; }
+  for (const [t, D, d, v, who] of P) {
+    const x = X(t + 1), y = Y(d), bad = v === "reject";
+    if (bad) el("path", { d: `M${x - 5},${y - 5}l10,10M${x + 5},${y - 5}l-10,10`, stroke: css("--critical"), "stroke-width": 2.4 }, svg); else el("circle", { cx: x, cy: y, r: P.length > 150 ? 3 : 4, fill: css("--done"), stroke: css("--surface-1"), "stroke-width": 1 }, svg);
+    const h = el("circle", { cx: x, cy: y, r: 9, fill: "transparent" }, svg);
+    h.addEventListener("mousemove", (e) => showTip(`Step <b>${D + 1}</b> by ${esc(who)}<br>${d === 0 ? "Exactly the same result" : `Distance: <b>${+(100 * d).toPrecision(3)}%</b>`}<br>${bad ? "Rejected" : "Passed"}`, e)); h.addEventListener("mouseleave", hideTip);
+  }
+  svg.setAttribute("aria-label", `${P.length} re-checks, ${P.filter((x) => x[3] === "reject").length} rejected`);
+}
+addEventListener("resize", () => { if (PAGE === "summary" && window.__proto) renderSummary(window.__proto); });
+
+// ---------- calibration: how far along it is, from what the owner and the leader report
+function calibOf(p) {
+  const s = p.state || {}, st = p.stage, L = p.leaders || {}, c = s.current, cal = st === "ready" || ["training", "paused", "stopped", "finished"].includes(st) ? p.calibration : null;
+  let tri = [];                                        // finished trials
+  if (cal) tri = (cal.routes || []).flatMap((x) => x.samples).map((x) => ({ kind: x.kind, d: x.distance, step: x.step_s, re: x.replay_s }));
+  else for (const e of s.events || []) {
+    const m = e[1] === "calibration" && /state \d+ (honest repeat|honest|poisoned): distance ([\d.e+-]+) \(step (\d+) s, replay (\d+) s/.exec(e[2]);
+    if (m) tri.push({ kind: m[1], d: +m[2], step: +m[3], re: +m[4] });
+  }
+  const what = st === "preparing" && c ? c.what : "", long = tri.length > 2 || /repeat|state [1-9]/.test(what);
+  const tr = c && L.trace && L.trace.leader === c.leader && L.trace.kind === "calibration" && L.trace.t0 >= c.since - 1 ? L.trace : null;
+  const hon = tri.find((x) => x.kind === "honest"), bad = tri.find((x) => x.kind === "poisoned"), re = /replay/.test(what), mb = /micro-batch (\d+)\/(\d+)/.exec(what);
+  const fr = tr ? passesOf(tr) / 100 : 0, rf = mb ? mb[1] / mb[2] : 0, who = c ? esc(c.leader) : "", done = !!cal || (!!hon && !!bad);
+  const diff = (d) => d === 0 ? "exactly the same" : d < 0.0001 ? "less than 0.01% different" : `${d < 0.01 ? (100 * d).toFixed(2) : fmt.n(100 * d)}% different`;
+  const working = (n) => !tr ? (L.note ? `${who} is gathering computers and loading the model on them` : `${who} is getting ready`)
+    : fr >= 1 ? `${who} is handing in the result` : `${who} is training on ${many(tr.stages.length, "computer")}, ${Math.floor(100 * fr)}% done`;
+  const started = !!(hon || what), q = st === "queued";
+  const at = done ? 5 : /poisoned/.test(what) ? 3 : re ? 2 : /honest/.test(what) ? 1 : 0;
+  const rows = [
+    ["Getting ready", q ? "Waiting for the cluster to start the computers" : started || done ? "Your machine loaded the model" : s.phase === "waiting for leaders" ? "Waiting for the participants to connect" : "Your machine is loading the model", 0],
+    ["One honest step", hon ? `Trained in ${fmt.dur(hon.step)}` : at === 2 ? "Trained" : at === 1 ? working() : "Someone trains one step normally", fr],
+    ["Your machine redoes it", hon ? `Result ${diff(hon.d)}, so honest work passes` : at === 2 ? (mb ? `${mb[1]} of ${mb[2]} batches redone` : "Starting") : "To know what the right result looks like", rf],
+    ["One cheating step", bad ? `Trained in ${fmt.dur(bad.step)}` : at === 3 ? working() : "The same step, poisoned on purpose", fr],
+    ["Can your machine tell them apart?", cal && cal.separable === false ? "No. These computers can't be used for a guarantee" : bad ? `Yes. The cheating step came out ${diff(bad.d)}` : "Compares the cheating result with its own", 0],
+  ].map(([name, text, f], i) => ({ name, text, f: i < at ? 1 : i === at ? f : 0, state: i < at ? (i === 4 && cal && cal.separable === false ? "bad" : "done") : i === at && st !== "setup" ? "now" : "todo" }));
+  const W = [6, 40, 12, 40, 2], pct = done ? 100 : rows.reduce((a, x, i) => a + W[i] * x.f, 0);
+  // time left: measured on the first step as soon as it has gone far enough to tell
+  const el = tr ? (L.now - tr.t0) : 0, step = hon ? hon.step : fr > 0.15 ? el / fr : null, rep = hon ? hon.re : step && step * 0.3;
+  const left = done || !step ? null : at === 1 ? step * (1 - fr) + rep + step : at === 2 ? rep * (1 - rf) + step : at === 3 ? step * (1 - (tr ? fr : 0)) : null;
+  return { rows, pct, left, tri, tr, long, kind: at === 3 ? "cheating" : "honest", diff };
+}
+function renderProving(p) {
+  if (tooOld(p)) { setText("#pv-title", "Please restart the dashboard"); setText("#pv-sub", OLD); return; }
+  const s = p.state || {}, st = p.stage, cfg = (p.config || {}).inputs || {}, sum = p.summary || { people: {}, squares: "", by: [], t_first: null }, L = p.leaders || {};
+  const c = ["training", "preparing"].includes(st) ? s.current : null, D = s.D || 0, U = s.U || cfg.U || 0, run = esc(p.run || ""), began = sum.t_first != null;
+  const tr = c && L.trace && L.trace.leader === c.leader && L.trace.t === c.t && L.trace.t0 >= c.since - 1 ? L.trace : null;
+  const gone = new Set(Object.keys(sum.people).filter((i) => sum.people[i].failed > 0)), liveD = st === "training" && c ? c.D : null;
+  // 1. the four stages
+  const cur = { setup: 0, queued: 1, preparing: 1, ready: 1, training: 2, paused: 2, stopped: 2, finished: 3 }[st], cal = p.calibration;
+  const K = calibOf(p), C = CERT && CERT.stage === st ? CERT.status : null, pc = U ? 100 * D / U : 0;
+  const words = [cur > 0 ? `<a href="#config">Settings</a> saved` : `<a href="#config">Choose your guarantee</a>`,
+    cur === 0 ? "Computers are tested" : st === "queued" ? "Waiting for computers" : st === "preparing" ? (K.long ? "Trial steps running" : `${Math.floor(K.pct)}% done`) : st === "ready" ? `Passed. <a href="#config">Start training</a>` : "Passed",
+    cur < 2 ? (U ? `${fmt.n(U)} steps` : "") : st === "paused" ? "Paused" : st === "stopped" ? "Stopped" : `${fmt.n(D)} of ${fmt.n(U)} steps`,
+    cur < 3 ? (cur === 2 && CERT && CERT.status === "refused" ? `<a href="#certificate">Can't be certified</a>` : "Your certificate") : `<a href="#certificate">${C === "certified" ? "Certificate issued" : C === "refused" ? "Not certified" : "Certificate"}</a>`];
+  setHtml("#pv-rail", ["Configuration", "Calibration", "Training", "Done"].map((n, i) => {
+    const done = i < cur || (i === 1 && st === "ready") || (i === 3 && cur === 3 && C !== "refused");
+    return `<li class="${done ? "done" : i === cur ? (["stopped"].includes(st) || (i === 3 && C === "refused") ? "now bad" : "now") : ""}"${i === cur ? ' aria-current="step"' : ""} style="--p:${i === 2 && cur === 2 ? pc.toFixed(0) : i === 1 && cur === 1 && !K.long ? K.pct.toFixed(0) : 0}"><b>${n}</b>${words[i]}</li>`;
+  }).join(""));
+  // 2. the state in words
+  const dt = (p.ledger || []).slice(-20).map((e) => e.seconds).filter(Boolean), avg = dt.length ? dt.reduce((a, b) => a + b, 0) / dt.length : null, left = avg ? avg * (U - D) : 0;
+  setText("#pv-title", { setup: "Not started yet", queued: "Waiting for computers", preparing: "Testing the re-check", ready: "Ready to start", training: s.phase === "cleaning" ? "Final clean-up" : "Training", paused: "Training is paused", stopped: "Training stopped", finished: "Training finished" }[st] || st);
+  setText("#pv-pct", began ? `${Math.floor(pc)}%` : ["queued", "preparing", "ready"].includes(st) && !K.long ? `${Math.floor(K.pct)}%` : "");
+  const of = `${fmt.n(D)} of ${fmt.n(U)} steps done`;
+  setHtml("#pv-sub", { setup: U ? `Your training will take ${many(U, "step")}. <a href="#config">Choose your guarantee</a> to begin.` : `<a href="#config">Choose your guarantee</a> to begin.`, queued: "The computers were requested and have not started yet.",
+    preparing: "Before training, one trial step is honest and one cheats on purpose. Your machine must be able to tell them apart." + (K.left && !K.long ? ` About ${longDur(K.left)} left.` : ""), ready: `Your machine can tell cheating from honest work. <a href="#config">Review and start the training</a>.`,
+    training: of + (left > 0 ? `, about ${longDur(left)} left (${when(Math.round((Date.now() / 1000 + left) / 3600) * 3600)})` : ""),
+    paused: `${of}. Nothing is lost. To continue, run on the cluster:<code>python axiom/launch.py owner --run ${run}</code>`, stopped: `${of}. Everyone was removed, so no one is left to train.`,
+    finished: `All ${fmt.n(U)} steps are done${sum.t_last ? `, in ${longDur(sum.t_last - sum.t_first)}` : ""}. <a href="#certificate">See the certificate</a>.` }[st] || "");
+  // 3. the trial steps
+  const tri = K.tri;
+  setHtml("#pv-trials", cur !== 1 ? "" : K.long
+    ? tri.map((x) => `<div><i class="sq ${x.kind === "poisoned" ? "red" : "ok"}"></i><span>${x.kind === "poisoned" ? "Cheating on purpose" : "Honest"}</span><small>Re-check: ${K.diff(x.d)}</small></div>`).join("") +
+      (st === "preparing" && c ? `<div><i class="sq run" style="--p:${tr ? passesOf(tr).toFixed(0) : 0}"></i><span>Trial ${tri.length + 1}</span><small>Running now</small></div>` : "")
+    : `<ol class="pv-cal">${K.rows.map((x) => `<li class="${x.state}"${x.state === "now" ? ' aria-current="step"' : ""}><i class="sq ${x.state === "done" ? "ok" : x.state === "now" ? "run" : x.state === "bad" ? "red" : ""}" style="--p:${(100 * x.f).toFixed(0)}"></i><b>${x.name}</b><span>${x.text}</span></li>`).join("")}</ol>`);
+  setText("#pv-next", cur === 1 ? `Then ${many(U, "training step")}` : "");
+  // 4. the squares: built once, then only what changed
+  const G = $("#pv-grid");
+  if (PV.U !== U) {
+    PV.U = U; PV.cls = [];
+    const big = U <= 120;
+    G.style.setProperty("--sq", U <= 40 ? "46px" : U <= 120 ? "34px" : U <= 1200 ? "18px" : "11px"); G.style.setProperty("--sg", U <= 120 ? "7px" : U <= 1200 ? "4px" : "2px");
+    G.innerHTML = Array.from({ length: U }, (_, i) => `<button type="button" class="sq" tabindex="-1" data-d="${i}">${big ? i + 1 : ""}</button>`).join("");
+  }
+  const big = U <= 120 ? " big" : "", sq = sum.squares, shown = PV.follow ? (liveD ?? (sq.length ? sq.length - 1 : null)) : PV.sel;
+  for (let i = 0; i < G.children.length; i++) {
+    const k = sq[i] || "", run = i === liveD, sus = (k === "1" || k === "3") && gone.has(sum.by[i]);
+    const cl = "sq" + big + (run ? (tr && passesOf(tr) > 45 ? " run half" : " run") : sus ? " sus" : "1234".includes(k) && k ? " ok" : "") + (k === "2" || k === "4" ? " chk" : "") + (k === "3" || k === "4" || k === "0" ? " red" : "") + (i === shown ? " sel" : "");
+    const b = G.children[i];
+    if (PV.cls[i] !== cl) {
+      PV.cls[i] = cl; b.className = cl;
+      b.setAttribute("aria-label", `Step ${i + 1}: ${run ? "running now" : sus ? "suspect, not re-checked" : k === "" || k === "0" ? "to do" : `accepted${k === "2" || k === "4" ? " and re-checked" : ""}${k > "2" ? ", after a failed try" : ""}`}`);
+      b.setAttribute("aria-pressed", i === shown);
+    }
+    if (run) b.style.setProperty("--p", tr ? passesOf(tr).toFixed(1) : 0);
+  }
+  if (!G.contains(document.activeElement)) PV.focus = Math.min(shown ?? 0, Math.max(0, U - 1));
+  for (const b of G.querySelectorAll('[tabindex="0"]')) if (+b.dataset.d !== PV.focus) b.tabIndex = -1;
+  if (G.children[PV.focus]) G.children[PV.focus].tabIndex = 0;
+  $("#pv-leg").hidden = !U;
+  // 5. inside one step
+  if (st === "preparing" && c) return void drawStep(p, { trial: tri.length + 1, name: K.kind === "cheating" ? "The cheating step" : "The honest step", cheat: K.kind === "cheating", tr, c });
+  if (shown == null) { $("#pv-step").hidden = true; return; }
+  const key = `${sq[shown]}/${shown === liveD ? c.t : ""}`, got = PV.data[shown];
+  if (sq[shown] !== undefined && (!got || got.key !== key) && PV.busy !== shown) {
+    PV.busy = shown;
+    fetch(`api/axiom/step?D=${shown}`, { cache: "no-store" }).then((r) => r.json()).then((j) => { PV.data = { [shown]: { ...j, key } }; if (PAGE === "proving") renderProving(window.__proto); }).catch(() => {}).finally(() => { PV.busy = null; });
+  }
+  drawStep(p, { D: shown, liveD, tr, c, got, gone });
+}
+function pvOpen(d, follow = false) {
+  PV.follow = follow; PV.sel = d; PV.att = null; PV.focus = d ?? PV.focus;
+  if (window.__proto) renderProving(window.__proto);
+}
+$("#pv-grid").addEventListener("click", (e) => {
+  const b = e.target.closest(".sq"); if (!b) return;
+  const d = +b.dataset.d, c = (window.__proto.state || {}).current, live = window.__proto.stage === "training" && c && c.D === d;
+  if (!live && window.__proto.summary?.squares[d] === undefined) return flash(`Step ${d + 1} has not started yet`);
+  pvOpen(d, !!live);
+  $("#pv-step").scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+});
+$("#pv-grid").addEventListener("keydown", (e) => {
+  const G = $("#pv-grid"), cols = getComputedStyle(G).gridTemplateColumns.split(" ").length, mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+  if (!mv) return;
+  e.preventDefault();
+  const to = PV.focus + mv; if (!G.children[to]) return;
+  G.children[PV.focus].tabIndex = -1; PV.focus = to; G.children[to].tabIndex = 0; G.children[to].focus();
+});
+$("#pv-grid").addEventListener("mousemove", (e) => {
+  const b = e.target.closest(".sq"); if (!b) return hideTip();
+  const d = +b.dataset.d, by = (window.__proto.summary || { by: [] }).by[d];
+  showTip(`<b>${esc(b.getAttribute("aria-label") || `Step ${d + 1}`)}</b>${by && !b.classList.contains("run") ? `<br>by ${esc(by)}` : ""}`, e);
+});
+$("#pv-grid").addEventListener("mouseleave", hideTip);
+$("#st-live").onclick = () => pvOpen(null, true);
+$("#st-prev").onclick = () => pvOpen(PV.shown - 1); $("#st-next").onclick = () => pvOpen(PV.shown + 1);
+$("#st-tries").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { PV.att = +b.dataset.t; renderProving(window.__proto); } });
+function drawStep(p, o) {
+  const L = p.leaders || {}, c = o.c, trial = o.trial, isLive = trial || o.D === o.liveD, model = ((p.config || {}).recipe || {}).model || {}, n = (p.summary || { squares: "" }).squares.length;
+  $("#pv-step").hidden = false; PV.shown = o.D;
+  $("#st-live").hidden = trial || o.liveD == null || isLive;
+  $("#st-prev").hidden = $("#st-next").hidden = !!trial;
+  $("#st-prev").disabled = !(o.D > 0); $("#st-next").disabled = !(o.D + 1 < n || o.D + 1 === o.liveD);
+  const tries = trial ? [] : ((o.got && o.got.tries) || []).slice();
+  if (isLive) tries.push({ t: c.t, leader: c.leader, live: true });
+  setText("#st-title", trial ? o.name : `Step ${fmt.n(o.D + 1)}`);
+  if (!tries.length) { setHtml("#st-status", ""); setText("#st-say", "Loading…"); return; }
+  const e = tries.find((x) => x.t === PV.att) || tries[tries.length - 1];
+  setHtml("#st-tries", tries.length < 2 ? "" : tries.map((x, i) => `<button data-t="${x.t}" aria-pressed="${x === e}">Try ${i + 1}: ${esc(x.leader)}, ${x.live ? "running" : { accept: "accepted", reject: "caught", timeout: "no answer" }[x.verdict]}</button>`).join(""));
+  const rec = e.live ? o.tr : (o.got && o.got.traces && o.got.traces[e.t]) || [L.trace, L.last_trace].find((x) => x && x.t === e.t && x.kind === "train" && x.leader === e.leader) || null;
+  const total = (model.layers || 0) + 2, who = `<b>${esc(e.leader)}</b>`;
+  let S = rec ? rec.stages : null;
+  if (!S && e.gpus && e.gpus.length) { const cut = [0, ...(e.cuts || []), total]; S = e.gpus.map((g, i) => ({ gpu: g, a: cut[i], b: cut[i + 1] })); }
+  if (!S && e.live && L.mode === "random") { const q = (L.pipelines || []).find((x) => x.id === e.t && x.built_by === e.leader); if (q) S = q.stages; }
+  const what = e.live ? c.what : "", re = e.live && /PoTS|replay/.test(what), del = e.live && /delivery/.test(what), gather = e.live && !re && !del && !rec, sus = !e.live && e.verdict === "accept" && !e.audited && o.gone && o.gone.has(e.leader);
+  const pcs = S ? many(S.length, "computer") : "computers";
+  setHtml("#st-status", e.live ? statusHtml("ready", "Running now") : e.verdict === "reject" ? statusHtml("dead", "Caught, thrown away") : e.verdict === "timeout" ? statusHtml("leaving", "No answer") : sus ? statusHtml("leaving", "Suspect") : statusHtml("finished", e.audited ? "Accepted and re-checked" : "Accepted"));
+  setHtml("#st-say", e.live ? (re ? `${who} finished. Your machine is now redoing the step to compare.` : del ? `${who} finished and is handing in the result.` : gather ? `${who} was picked and is gathering computers.` : `${who} is ${trial ? (o.cheat ? "running the same step, poisoned on purpose," : "running a normal step") : "training the model"} on ${pcs}.`)
+    : e.verdict === "timeout" ? `${who} was picked but did not answer. The step went to someone else.` : e.verdict === "reject" ? `${who} trained this step, but ${whyFailed(e.why)}. Nothing from it was kept.`
+      : `${who} trained this step on ${pcs}. ` + (e.audited ? `Your machine redid it and got ${e.distance === 0 ? "exactly the same result" : "a matching result"}.` : sus ? `It was not drawn for a re-check, and ${esc(e.leader)} was caught cheating on another step. It counts as suspect.` : "It was not drawn for a re-check."));
+  const li = (k, b, t) => `<li class="${k}"><b>${b}</b>${t}</li>`, sec = (x) => x == null ? "" : fmt.dur(x);
+  setHtml("#st-path", trial ? "" : [li("done", "Picked", `${esc(e.leader)}, at random`),
+    e.verdict === "timeout" ? li("bad", "No answer", `after ${sec(e.seconds)}`) : li(e.live && !re && !del ? "now" : "done", "Trained", e.live ? (gather ? "gathering computers" : re || del ? "finished" : `${Math.floor(passesOf(rec))}% done`) : `in ${sec(e.step_s)}`),
+    e.live ? li(re ? "now" : "todo", "Re-check", re ? "running" : "drawn after hand-in") : e.verdict === "timeout" ? li("todo", "Re-check", "none") : e.audited ? li(e.verdict === "reject" ? "bad" : "done", e.verdict === "reject" ? "Re-check failed" : "Re-checked", e.replay_s ? `in ${sec(e.replay_s)}` : "before redoing the step") : li("todo", "Not re-checked", "not drawn"),
+    e.live ? li("todo", "Verdict", "to come") : e.verdict === "accept" ? li("done", "Accepted", "added to the model") : li("bad", "Thrown away", "redone by someone else")].join(""));
+  // the pipeline
+  const ended = rec && rec.ev.filter((x) => x[2] === "A").length >= rec.stages.length, live = e.live && rec && !ended;
+  const now = !rec ? 0 : live ? Math.max(0, (L.now - rec.t0) + (Date.now() / 1000 - window.__protoAt)) : Math.max(0, ...rec.ev.map((x) => x[4])), X = rec ? execOf(rec, now) : null;
+  setText("#st-who", S ? (model.layers ? `· the model was split over ${pcs}` : `· ${pcs}`) : "");
+  setHtml("#st-flow", !S ? `<span class="muted">${gather ? "The computers are being picked at random." : "No computer was recorded."}</span>` : S.map((x, k) => {
+    const last = k === S.length - 1, la = Math.max(x.a, 1), lb = Math.min(x.b - 1, model.layers || x.b - 1);
+    const part = [k === 0 ? "reads the text" : "", lb >= la ? `layer${lb > la ? `s ${la} to ${lb}` : ` ${la}`}` : "", last ? "writes the answer" : ""].filter(Boolean).join(", ");
+    let doing = "", dots = "";
+    if (rec) {
+      const run = X[k].filter((y) => y.open && !y.queued)[0], f = new Set(), b = new Set();
+      for (const v of rec.ev) if (v[0] === k) { if (v[2] !== "B" && v[2] !== "A") f.add(v[1]); if (v[2] === "B" || v[2] === "L") b.add(v[1]); }
+      doing = !live ? `<div style="height:10px"></div>` : `<div class="do">${run ? { F: `Reading batch ${run.mb + 1}`, L: `Scoring batch ${run.mb + 1}`, B: `Learning from batch ${run.mb + 1}`, A: "Saving the update" }[run.kind] : `<span class="muted">Waiting for its turn</span>`}</div>`;
+      dots = `<div class="st-mbs" role="img" aria-label="${b.size} of ${rec.n_mb} batches done">${Array.from({ length: rec.n_mb }, (_, m) => `<i class="${b.has(m) ? "b" : f.has(m) ? "f" : ""}"></i>`).join("")}</div>`;
+      if (live && run) doing = doing.replace('class="do"', 'class="do" data-run');
+    }
+    return `${k ? `<span class="st-ar" aria-hidden="true">⇄</span>` : ""}<div class="st-pc${doing.includes("data-run") ? " live" : ""}"><b>Computer ${k + 1}</b><span>${esc(String(x.gpu || "").replace(/NVIDIA /, ""))}</span><small>${part.charAt(0).toUpperCase() + part.slice(1)}</small>${doing}${dots}</div>`;
+  }).join(""));
+  // the timeline
+  setText("#st-when", rec ? `· ${live ? `running for ${fmt.dur(now)}` : fmt.dur(now)}` : e.seconds ? `· ${fmt.dur(e.seconds)} in all` : "");
+  setText("#st-note", rec || e.live ? (gather ? "Starts when the computers are ready." : "") : e.verdict === "timeout" ? "Nothing was recorded for this try." : "The details of this step were not recorded, only how long each part took.");
+  const key = (c, t) => `<span><i style="${c}"></i>${t}</span>`;
+  if (rec) { setHtml("#st-key", key("background:var(--accent)", "Reading the examples") + key("background:var(--back)", "Learning from its mistakes") + key("background:linear-gradient(var(--accent) 50%,var(--back) 0)", "Both at once (last computer)") + key("background:var(--axis)", "Saving the update")); drawGantt(rec, X, now, live); }
+  else { setHtml("#st-key", e.step_s ? key("background:var(--accent)", "Training") + (e.replay_s ? key("background:var(--back)", "Re-check by your machine") : "") + key("background:var(--axis)", "Gathering computers and handing in") : ""); drawBrief(e); }
+}
+// a computer does one call at a time: a call waits until the one before it ends
+function execOf(tr, now) {
+  return tr.stages.map((_, k) => {
+    const calls = tr.ev.filter((e) => e[0] === k).map((e) => ({ k, mb: e[1], kind: e[2], a: e[3], b: e[4] })).sort((p, q) => p.b - q.b);
+    let prev = 0;
+    for (const c of calls) { c.x = Math.max(c.a, prev); prev = c.b; }
+    const open = Object.entries(tr.open || {}).filter(([key]) => +key.split("/")[0] === k).map(([key, t]) => { const [, mb, kind] = key.split("/"); return { k, mb: +mb, kind, a: t, b: now, open: true }; }).sort((p, q) => p.a - q.a);
+    open.forEach((c, i) => { c.x = i === 0 ? Math.max(c.a, prev) : now; c.queued = i > 0; });
+    return calls.concat(open);
+  });
+}
+function timeAxis(svg, T, H, m) {
+  const W = svg.clientWidth || 900, X = (t) => m.l + (W - m.l - m.r) * t / T, nt = Math.max(2, Math.floor((W - m.l) / 90)), step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600].find((v) => T / v <= nt) || 7200;
+  for (let t = 0; t <= T; t += step) {
+    el("line", { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, stroke: css("--grid") }, svg);
+    el("text", { x: X(t), y: H - 6, "text-anchor": "middle" }, svg).textContent = step >= 60 ? `${t / 60} min` : `${t} s`;
+  }
+  return X;
+}
+function drawGantt(tr, exec, now, live) {
+  const svg = $("#st-gantt"), sig = live ? "" : `${tr.t}/${tr.leader}/${tr.ev.length}/${svg.clientWidth}/${css("--bg")}`;
+  if (sig && svg.dataset.sig === sig) return;
+  svg.dataset.sig = sig; clear(svg);
+  const row = 30, m = { l: 84, r: 14, t: 4, b: 24 }, H = m.t + m.b + row * tr.stages.length; svg.setAttribute("height", H);
+  const X = timeAxis(svg, Math.max(now, 1), H, m), fwd = css("--accent"), back = css("--back"), ax = css("--axis");
+  const name = { F: "reading", L: "reading and learning", B: "learning", A: "saving the update" };
+  tr.stages.forEach((_, k) => { el("text", { x: 0, y: m.t + row * k + row / 2 + 4, style: "font-size:12px" }, svg).textContent = `Computer ${k + 1}`; });
+  for (const b of exec.flat()) {
+    if (b.queued) continue;
+    const x = X(b.x), w = Math.max(1.5, X(b.b) - x - 1), y = m.t + row * b.k + 4, h = row - 8, half = h / 2, op = b.open ? 0.6 : 1;
+    const add = (yy, hh, fill) => el("rect", { x, y: yy, width: w, height: hh, rx: Math.min(1.5, w / 3), fill, opacity: op }, svg);
+    if (b.kind === "F" || b.kind === "L") add(y, half - .5, fwd);
+    if (b.kind === "B" || b.kind === "L") add(y + half + .5, half - .5, back);
+    if (b.kind === "A") add(y, h, ax);
+    const hit = el("rect", { x: x - 1, y: b.kind === "B" ? y + half : y, width: w + 2, height: b.kind === "F" || b.kind === "B" ? half : h, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", (ev) => showTip(`Computer ${b.k + 1}, <b>${name[b.kind]}</b>${b.mb >= 0 && b.kind !== "A" ? `, batch ${b.mb + 1}` : ""}<br>${b.open ? "running for" : "took"} ${fmt.ms(1000 * (b.b - b.x))}`, ev));
+    hit.addEventListener("mouseleave", hideTip);
+  }
+  if (live) el("line", { x1: X(now), x2: X(now), y1: m.t, y2: H - m.b, stroke: css("--text-primary"), "stroke-dasharray": "3 3" }, svg);
+}
+function drawBrief(e) {              // no recording: how the step's time was spent
+  const svg = $("#st-gantt"); svg.dataset.sig = ""; clear(svg);
+  if (!e.step_s) { svg.setAttribute("height", 1); return; }
+  const H = 62, m = { l: 2, r: 14, t: 4, b: 24 }, T = Math.max(e.seconds || 0, e.step_s + (e.replay_s || 0)); svg.setAttribute("height", H);
+  const X = timeAxis(svg, T, H, m), rest = T - e.step_s - (e.replay_s || 0);
+  let t = 0;
+  for (const [d, c, n] of [[e.step_s, "--accent", "Training"], [e.replay_s || 0, "--back", "Re-check by your machine"], [rest, "--axis", "Gathering computers and handing in"]]) {
+    if (d <= 0) continue;
+    const r = el("rect", { x: X(t), y: 8, width: Math.max(2, X(t + d) - X(t) - 2), height: 24, rx: 3, fill: css(c) }, svg); t += d;
+    r.addEventListener("mousemove", (ev) => showTip(`${n}: <b>${fmt.dur(d)}</b>`, ev)); r.addEventListener("mouseleave", hideTip);
+  }
+}
+addEventListener("resize", () => { if (PAGE === "proving" && window.__proto) { $("#st-gantt").dataset.sig = ""; renderProving(window.__proto); } });
+
+function agoraChart(F) {
+  const svg = $("#ag-chart"), P = F.ok, sig = [P.length, (P[P.length - 1] || {}).t, svg.clientWidth, css("--accent")].join();
+  if (svg.dataset.sig === sig) return;
+  svg.dataset.sig = sig; clear(svg);
+  if (P.length < 2) { el("text", { x: 0, y: 20, fill: css("--text-secondary") }, svg).textContent = "Appears after the first steps."; return; }
+  const L = P.map((e) => e.loss), line = L.map((_, i) => median(L.slice(Math.max(0, i - 19), i + 1))), srt = L.slice().sort((a, b) => a - b);
+  const q = (x) => srt[Math.min(srt.length - 1, Math.floor(x * srt.length))], lo0 = q(0.01), hi0 = q(0.99), pad = (hi0 - lo0) * 0.12 || 0.05;
+  const lo = lo0 - pad, hi = hi0 + pad, x0 = P[0].D + 1, x1 = Math.max(P[P.length - 1].D + 1, x0 + 1);
+  const { X, Y, W, H } = protoAxes(svg, x0, x1, lo, hi, { l: 40, r: 14, t: 10, b: 34 }, false, (t) => t.toFixed(2), "steps");
+  const Yc = (v) => Y(Math.min(hi, Math.max(lo, v)));
+  P.forEach((e, i) => el("circle", { cx: X(e.D + 1), cy: Yc(L[i]), r: 2, fill: css("--accent"), opacity: 0.35 }, svg));
+  el("path", { d: line.map((v, i) => (i ? "L" : "M") + X(P[i].D + 1).toFixed(1) + "," + Yc(v).toFixed(1)).join(""), fill: "none", stroke: css("--accent"), "stroke-width": 2.5, "stroke-linejoin": "round" }, svg);
+  svg.setAttribute("aria-label", `The model's error went from ${line[Math.min(19, line.length - 1)].toFixed(2)} to ${line[line.length - 1].toFixed(2)} over ${x1} steps`);
+  const cur = el("g", { opacity: 0 }, svg), v = el("line", { y1: 10, y2: H - 34, stroke: css("--axis") }, cur), dot = el("circle", { r: 4.5, fill: css("--accent"), stroke: css("--surface-1"), "stroke-width": 2 }, cur);
+  const hit = el("rect", { x: 40, y: 0, width: Math.max(1, W - 54), height: H - 34, fill: "transparent" }, svg);
+  hit.addEventListener("mousemove", (ev) => {
+    const mx = ev.clientX - svg.getBoundingClientRect().left; let b = 0;
+    P.forEach((e, i) => { if (Math.abs(X(e.D + 1) - mx) < Math.abs(X(P[b].D + 1) - mx)) b = i; });
+    const x = X(P[b].D + 1); v.setAttribute("x1", x); v.setAttribute("x2", x); dot.setAttribute("cx", x); dot.setAttribute("cy", Yc(line[b])); cur.setAttribute("opacity", 1);
+    showTip(`Step <b>${fmt.n(P[b].D + 1)}</b> by ${esc(P[b].leader)}<br>Error, smoothed: <b>${line[b].toFixed(3)}</b><br><span class="muted">this step alone: ${L[b].toFixed(3)}</span>`, ev);
+  });
+  hit.addEventListener("mouseleave", () => { cur.setAttribute("opacity", 0); hideTip(); });
 }
 function renderProto(p) {
   const s = p.state;
   if (!s) { $("#pr-phase").textContent = "Owner not started"; $("#pr-msg").textContent = "its Slurm job has not run yet (pending?): python axiom/launch.py status --run <run>. Calibration, then approval, come after it starts."; return; }
   protoStatus(s);
-  const now = s.now, stale = protoAge(s) > (s.current ? 900 : 120);
+  const now = s.now, stale = s.phase !== "done" && protoAge(s) > 180;
   $("#pr-phase").textContent = s.phase.charAt(0).toUpperCase() + s.phase.slice(1);
   $("#pr-phase").className = "v" + (s.phase === "training" || s.phase === "done" ? " go" : "");
   $("#pr-msg").textContent = (stale ? `owner silent for ${fmt.dur(protoAge(s))} (job ended? resubmit: launch.py owner) · ` : "") + (s.phase_msg || "");
@@ -1697,7 +2538,7 @@ function renderProto(p) {
   $("#pr-events").innerHTML = (s.events || []).slice().reverse().map((e) =>
     `<div class="ev"><span class="k">${fmt.time(e[0])}</span><span>${statusHtml({ reject: "dead", exclude: "banned", timeout: "leaving", fallback: "leaving" }[e[1]] || "ready", esc(e[1]))}</span><span>${esc(e[2])}</span></div>`).join("");
 }
-function protoAxes(svg, X0, X1, Y0, Y1, m, ylog, yfmt) {
+function protoAxes(svg, X0, X1, Y0, Y1, m, ylog, yfmt, xlabel = "step") {
   const W = svg.clientWidth || 500, H = svg.clientHeight || 220, ink = css("--text-secondary"), grid = css("--grid");
   const X = (x) => m.l + (x - X0) / ((X1 - X0) || 1) * (W - m.l - m.r);
   const ty = (y) => ylog ? Math.log10(Math.max(y, 1e-12)) : y;
@@ -1705,23 +2546,36 @@ function protoAxes(svg, X0, X1, Y0, Y1, m, ylog, yfmt) {
   const yt = ylog ? (() => { const a = []; for (let e = Math.ceil(Math.log10(Y0)); e <= Math.floor(Math.log10(Y1)); e++) a.push(10 ** e); return a; })() : niceTicks(Y0, Y1, 4);
   for (const t of yt) { el("line", { x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t), stroke: grid }, svg); el("text", { x: m.l - 6, y: Y(t) + 4, "text-anchor": "end", fill: ink }, svg).textContent = yfmt(t); }
   for (const t of niceTicks(X0, X1, 6).filter((t) => Number.isInteger(t))) el("text", { x: X(t), y: H - m.b + 16, "text-anchor": "middle", fill: ink }, svg).textContent = t;
-  el("text", { x: (W + m.l) / 2, y: H - 2, "text-anchor": "middle", fill: ink }, svg).textContent = "step";
+  el("text", { x: (W + m.l) / 2, y: H - 2, "text-anchor": "middle", fill: ink }, svg).textContent = xlabel;
   return { X, Y, W, H };
 }
 function protoLoss(led) {
   const svg = $("#pr-loss"); clear(svg);
   const pts = led.filter((e) => e.loss != null && e.verdict !== "timeout");
   if (!pts.length) return;
-  const ys = pts.map((e) => e.loss), lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * 0.08 || 0.1;
-  const m = { l: 44, r: 12, t: 10, b: 30 };
-  const { X, Y } = protoAxes(svg, Math.min(...pts.map((e) => e.t)), Math.max(...pts.map((e) => e.t), 1), lo - pad, hi + pad, m, false, (t) => t.toFixed(2));
   const ok = pts.filter((e) => e.verdict !== "reject");
-  el("path", { d: ok.map((e, i) => (i ? "L" : "M") + X(e.t).toFixed(1) + "," + Y(e.loss).toFixed(1)).join(""), fill: "none", stroke: css("--s1"), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+  // robust scale: median +- 6 MAD of the accepted steps, so a few outliers (e.g. accepted poisoned batches) do
+  // not flatten the curve; points beyond it are drawn as ▲ / ▼ on the edge
+  const srt = ok.map((e) => e.loss).sort((a, b) => a - b), med = srt[Math.floor(srt.length / 2)] ?? pts[0].loss;
+  const mad = (srt.map((v) => Math.abs(v - med)).sort((a, b) => a - b)[Math.floor(srt.length / 2)] || 0.02);
+  const inr = srt.filter((v) => Math.abs(v - med) <= 6 * mad);
+  const lo0 = Math.min(...(inr.length ? inr : srt)), hi0 = Math.max(...(inr.length ? inr : srt)), pad = (hi0 - lo0) * 0.1 || 0.05;
+  const lo = lo0 - pad, hi = hi0 + pad;
+  const m = { l: 44, r: 12, t: 10, b: 30 };
+  const { X, Y: Y0 } = protoAxes(svg, Math.min(...pts.map((e) => e.t)), Math.max(...pts.map((e) => e.t), 1), lo, hi, m, false, (t) => t.toFixed(2));
+  const Y = (v) => Y0(Math.min(hi, Math.max(lo, v)));
+  const out = (v) => v > hi ? 1 : v < lo ? -1 : 0;
+  const ma = ok.map((e, i) => { const w = ok.slice(Math.max(0, i - 19), i + 1).map((x) => x.loss).sort((a, b) => a - b);
+    return [e.t, w.length % 2 ? w[(w.length - 1) / 2] : (w[w.length / 2 - 1] + w[w.length / 2]) / 2]; });   // rolling median: robust
+  el("path", { d: ma.map(([t, v], i) => (i ? "L" : "M") + X(t).toFixed(1) + "," + Y(v).toFixed(1)).join(""), fill: "none", stroke: css("--s1"), "stroke-width": 2.5, "stroke-linejoin": "round" }, svg);
   for (const e of pts) {
+    const o = out(e.loss);
     const g = e.verdict === "reject"
-      ? el("text", { x: X(e.t), y: Y(e.loss) + 4, "text-anchor": "middle", style: `fill:${css("--critical")};font-size:12px;font-weight:600` }, svg)
-      : el("circle", { cx: X(e.t), cy: Y(e.loss), r: ok.length > 80 ? 2 : 3.5, fill: css("--s1"), stroke: css("--surface-1"), "stroke-width": 1.5 }, svg);
+      ? el("text", { x: X(e.t), y: Y(e.loss) + (o > 0 ? 10 : o < 0 ? -2 : 4), "text-anchor": "middle", style: `fill:${css("--critical")};font-size:12px;font-weight:600` }, svg)
+      : o ? el("text", { x: X(e.t), y: Y(e.loss) + (o > 0 ? 9 : -1), "text-anchor": "middle", style: `fill:${css("--s2")};font-size:10px` }, svg)
+      : el("circle", { cx: X(e.t), cy: Y(e.loss), r: ok.length > 80 ? 2 : 3.5, fill: css("--s1"), opacity: 0.45 }, svg);
     if (e.verdict === "reject") g.textContent = "✕";
+    else if (o) g.textContent = o > 0 ? "▲" : "▼";
     const hit = el("circle", { cx: X(e.t), cy: Y(e.loss), r: 9, fill: "transparent" }, svg);
     hit.addEventListener("mousemove", (ev) => showTip(`step <b>${e.t}</b> · ${esc(e.leader)}<br>loss <b>${e.loss.toFixed(4)}</b> · ${esc(e.verdict)}${e.audited ? " · audited" : ""}`, ev));
     hit.addEventListener("mouseleave", hideTip);
@@ -1749,153 +2603,8 @@ function protoDist(led, thr) {
     hit.addEventListener("mouseleave", hideTip);
   }
 }
-function renderAxPipe(p) {
-  const s = p.state, L = p.leaders || {};
-  if (!s) { $("#ap-what").textContent = "Owner not started"; return; }
-  protoStatus(s);
-  const c = s.current, pr = L.progress, now = Date.now() / 1000;
-  const live = c && pr && pr.leader === c.leader && pr.t >= c.since - 1 && !/replay/.test(c.what) ? pr : null;
-  const replaying = c && /replay/.test(c.what);
-  const runPipe = L.trace && L.trace.leader === (c && c.leader) && L.trace.pipeline != null ? L.trace.pipeline : (c && c.route);
-  $("#ap-what").textContent = c ? (replaying ? `Step ${c.t}: the owner replays (PoTS)` : L.mode === "random" ? `Step ${c.t}: ${c.leader} ${L.note ? "draws its random route" : "runs it on its random route"}` : `Step ${c.t}: ${c.leader} runs it on pipeline ${runPipe}`) : (s.phase === "training" ? "Between steps" : s.phase);
-  $("#ap-sub").textContent = c ? `${c.what} · for ${fmt.dur(now - c.since)}` : (s.phase_msg || "");
-  $("#ap-bar").style.width = live ? `${(100 * live.done / live.total).toFixed(1)}%` : (replaying ? "100%" : "0%");
-  const led = p.ledger || [], steps = led.filter((e) => e.step_s);
-  const last = steps.slice(-10), avg = last.length ? last.reduce((a, e) => a + e.step_s, 0) / last.length : null;
-  const tokens = s.B && p.plan ? s.B * (p.plan.T || 2048) : null;
-  const fig = (l, v, sub) => `<div class="fig"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
-  $("#ap-figs").innerHTML = [
-    fig("Micro-batches", live ? `${live.done}<small> / ${live.total}</small>` : "–", live ? `${s.B} sequences per step` : ""),
-    L.mode === "random" ? fig("Routes", "random", `drawn by each leader · ${(L.workers || []).length} workers registered`)
-      : fig("Pipelines", `${(L.pipelines || []).length}`, `${(L.workers || []).filter((w) => w.a != null).length} of ${(L.workers || []).length} workers recruited`),
-    fig("Step on the pipeline", avg ? fmt.dur(avg) : "–", avg && tokens ? `${fmt.n(tokens / avg, 0)} tokens/s` : "mean of the last 10"),
-    fig("Owner replay", (() => { const r = led.filter((e) => e.replay_s).slice(-10); return r.length ? fmt.dur(r.reduce((a, e) => a + e.replay_s, 0) / r.length) : "–"; })(), s.hardware ? esc(s.hardware.gpu) : ""),
-  ].join("");
-  const pipes = L.pipelines || [];
-  $("#ap-pipes").innerHTML = pipes.map((pp) => {
-    const active = c && runPipe === pp.id && !replaying;
-    const users = (s.trust || []).filter((x) => x.route === pp.id).map((x) => x.id);
-    const U = pp.stages[pp.stages.length - 1].b;
-    const head = L.mode === "random"
-      ? `Route of step ${pp.id} <span class="muted">· drawn at random by ${esc(pp.built_by)} when the owner chose it · ${fmt.dur(now - pp.t)} ago · loading ${fmt.dur(pp.load_s || 0)} (${pp.kept || 0} of ${pp.stages.length} workers already held their units)${active ? ` · <b>running step ${c.t}</b>` : ""}</span>`
-      : `Pipeline ${pp.id} <span class="muted">· built by ${esc(pp.built_by)} ${fmt.dur(now - pp.t)} ago · used by ${users.join(", ")}${active ? ` · <b>running step ${c.t} for ${esc(c.leader)}</b>` : ""}</span>`;
-    return `<section class="card"><h2>${head}</h2><div class="flow">` +
-      pp.stages.map((st, k) => (k ? `<div class="link-arrow"><span class="ar">→</span>bf16</div>` : "") +
-        `<div class="stage${active ? " live" : ""}" style="--u:${st.b - st.a}"><div class="stage-h"><b>Stage ${k + 1}</b><span class="tag">${esc(st.prec)}</span></div>` +
-        `<div class="stage-r">units ${st.a}–${st.b - 1} of ${U} · ${st.a === 0 ? "embedding + " : ""}${Math.max(0, Math.min(st.b, U - 1) - Math.max(st.a, 1))} layers${st.b === U ? " + head" : ""}</div>` +
-        `<div class="stage-ms">${esc(st.gpu)}</div><div class="stage-r">${esc(st.node || "")} · ${esc(st.worker || "")}</div>` +
-        (active && live ? `<div class="bar" style="margin-top:auto"><i style="width:${(100 * live.done / live.total).toFixed(0)}%"></i></div>` : "") + `</div>`).join("") +
-      `</div></section>`;
-  }).join("") + (s.hardware ? `<section class="card"><h2>Owner <span class="muted">· the whole model, for PoTS replays only${replaying ? ` · <b>replaying step ${c.t}</b>` : ""}</span></h2><div class="flow"><div class="stage ownerbox${replaying ? " live" : ""}" style="--u:1"><div class="stage-h"><b>${esc(s.hardware.gpu)}</b><span class="tag">PoTS · head</span></div><div class="stage-r">${esc(s.hardware.host || "")} · replays an audited step with the leader's cut points and precision, then compares the head adapters</div></div></div></section>` : "");
-  if (!pipes.length) $("#ap-pipes").innerHTML = `<section class="card muted">No pipeline yet: the first leader drawn recruits workers.</section>` + $("#ap-pipes").innerHTML;
-  // durations chart
-  const svg = $("#ap-dur"); clear(svg);
-  if (steps.length) {
-    const m = { l: 44, r: 12, t: 10, b: 30 };
-    const ys = steps.map((e) => e.seconds || e.step_s);
-    const { X, Y } = protoAxes(svg, Math.min(...steps.map((e) => e.t)), Math.max(...steps.map((e) => e.t), 1), 0, Math.max(...ys) * 1.1, m, false, (t) => t.toFixed(0));
-    el("path", { d: steps.map((e, i) => (i ? "L" : "M") + X(e.t).toFixed(1) + "," + Y(e.step_s).toFixed(1)).join(""), fill: "none", stroke: css("--s1"), "stroke-width": 2 }, svg);
-    for (const e of steps) {
-      const y = Y(e.seconds || e.step_s);
-      if (e.audited) el("path", { d: `M${X(e.t)},${y - 5}L${X(e.t) + 5},${y}L${X(e.t)},${y + 5}L${X(e.t) - 5},${y}Z`, fill: css("--s2") }, svg);
-      el("circle", { cx: X(e.t), cy: Y(e.step_s), r: 3, fill: css("--s1"), stroke: css("--surface-1"), "stroke-width": 1.5 }, svg);
-      const hit = el("circle", { cx: X(e.t), cy: Y(e.step_s), r: 9, fill: "transparent" }, svg);
-      hit.addEventListener("mousemove", (ev) => showTip(`step <b>${e.t}</b> · ${esc(e.leader)} · pipeline ${e.route}<br>on the pipeline <b>${fmt.dur(e.step_s)}</b>${e.replay_s ? `<br>owner replay <b>${fmt.dur(e.replay_s)}</b>` : ""}<br>total ${fmt.dur(e.seconds)}`, ev));
-      hit.addEventListener("mouseleave", hideTip);
-    }
-  }
-  const pool = L.workers || [];
-  $("#ap-pool-sub").textContent = `· ${pool.length} registered, ${pool.filter((w) => w.a == null).length} idle`;
-  $("#ap-pool").innerHTML = `<tr><th>Worker</th><th>GPU</th><th>Memory</th><th>Can run</th><th>Holds</th></tr>` + pool.map((w) =>
-    `<tr><td>${esc(w.name)}</td><td>${esc(w.gpu)}</td><td>${fmt.bytes(w.mem)}</td><td>${esc(w.cap)}</td><td>${w.a == null ? statusHtml("waiting", "idle") : statusHtml("ready", `[${w.a},${w.b}) ${esc(w.prec)}`)}</td></tr>`).join("");
-  $("#badge-axpipe").textContent = pipes.length || "";
-  renderInside(L);
-}
-
-function renderInside(L) {
-  if (window.__proto && !("leaders" in window.__proto)) {
-    $("#ap-in-sub").innerHTML = "· <b>the dashboard server is outdated: stop it (Ctrl-C) and start it again</b> to see the stages live";
-    return;
-  }
-  const live = L.trace && !(L.trace.ev.filter((e) => e[2] === "A").length >= L.trace.stages.length);
-  const tr = L.trace || L.last_trace;
-  if (!tr) { $("#ap-in-sub").textContent = "· no step yet"; $("#ap-in-flow").innerHTML = ""; clear($("#ap-gantt")); return; }
-  const now = live ? (L.now - tr.t0) + (Date.now() / 1000 - window.__protoAt) : Math.max(0, ...tr.ev.map((e) => e[4]));
-  const S = tr.stages, N = tr.n_mb;
-  $("#ap-in-sub").textContent = `· step ${tr.t}${tr.kind === "calibration" ? " (calibration)" : ""} · ${tr.leader} on ${L.mode === "random" ? "its random route" : `pipeline ${tr.pipeline ?? "?"}`} · ${live ? `running for ${fmt.dur(now)}` : `finished in ${fmt.dur(now)} (last step)`}`;
-  const name = { F: "forward", L: "forward + loss + backward", B: "backward", A: "update" };
-  // a stage computes one call at a time: a call waits in its queue until the previous one ends
-  const exec = {};                                       // stage -> calls with x (compute start)
-  S.forEach((s, k) => {
-    const calls = tr.ev.filter((e) => e[0] === k).map((e) => ({ k, mb: e[1], kind: e[2], a: e[3], b: e[4] })).sort((p, q) => p.b - q.b);
-    let prev = 0;
-    for (const c of calls) { c.x = Math.max(c.a, prev); prev = c.b; }
-    const open = Object.entries(tr.open || {}).filter(([key]) => +key.split("/")[0] === k)
-      .map(([key, t]) => { const [, mb, kind] = key.split("/"); return { k, mb: +mb, kind, a: t, b: now, open: true }; }).sort((p, q) => p.a - q.a);
-    open.forEach((c, i) => { c.x = i === 0 ? Math.max(c.a, prev) : now; c.queued = i > 0; });
-    exec[k] = calls.concat(open);
-  });
-  const st = S.map((s, k) => {
-    const ev = tr.ev.filter((e) => e[0] === k), fw = ev.filter((e) => e[2] === "F" || e[2] === "L"), bw = ev.filter((e) => e[2] === "B" || e[2] === "L");
-    const open = exec[k].filter((c) => c.open).map((c) => ({ mb: c.mb, kind: c.kind, t: c.a, queued: c.queued }));
-    const busy = exec[k].reduce((a, c) => a + Math.max(0, c.b - c.x), 0);
-    const avg = (kd) => { const a = exec[k].filter((c) => !c.open && kd.includes(c.kind)); return a.length ? a.reduce((x, c) => x + c.b - c.x, 0) / a.length : null; };
-    return { s, k, ev, fw, bw, open, busy, af: avg("F"), ab: avg("B"), al: avg("L"),
-      fdone: new Set(fw.map((e) => e[1])), bdone: new Set(bw.map((e) => e[1])) };
-  });
-  const last = S.length - 1;
-  const ms = (x) => x == null ? "–" : x < 1 ? `${(x * 1000).toFixed(0)} ms` : `${x.toFixed(2)} s`;
-  $("#ap-in-flow").innerHTML = st.map((x) => {
-    const running = new Set(x.open.filter((o) => !o.queued).map((o) => o.mb));
-    const byKind = {};
-    for (const o of x.open) (byKind[o.kind] = byKind[o.kind] || []).push(o);
-    const nowTxt = x.open.length ? Object.entries(byKind).map(([kd, os]) => kd === "A" ? `<b>applying the update</b>` :
-      (() => { const r = os.filter((o) => !o.queued), q = os.filter((o) => o.queued);
-        return `<b>${name[kd]}</b>${r.length ? ` · micro-batch ${r.map((o) => o.mb).join(", ")}` : ""}${q.length ? ` <span class="muted">· ${q.length} queued (${q.map((o) => o.mb).join(", ")})</span>` : ""}`; })()).join("<br>")
-      : (live ? `<span class="muted">waiting for activations / gradients</span>` : `<span class="muted">done</span>`);
-    let link = "";
-    if (x.k < last) {
-      const nxt = st[x.k + 1];
-      const actIn = [...x.fdone].filter((m) => !nxt.fdone.has(m) && !running.has(m)).length;
-      const grIn = [...nxt.bdone].filter((m) => !x.bdone.has(m)).length;
-      link = `<div class="ax-link"><span class="ar">→</span>activations<br>${x.fdone.size} sent<span class="ar">←</span>gradients<br>${nxt.k === last ? nxt.bdone.size : nxt.bdone.size} back</div>`;
-    }
-    const dots = Array.from({ length: N }, (_, m) => `<i class="ax-mb${x.bdone.has(m) ? " b" : x.fdone.has(m) ? " f" : ""}${running.has(m) ? " run" : ""}" data-k="${x.k}" data-mb="${m}"></i>`).join("");
-    const u = x.s.b - x.s.a;
-    return `<div class="stage${x.open.length ? " live" : ""}" style="--u:${u}"><div class="stage-h"><b>Stage ${x.k + 1}</b><span class="tag">${esc(x.s.prec || "")}</span></div>` +
-      `<div class="stage-r">${esc(x.s.gpu || "")} · ${esc(x.s.worker || "")}<br>units ${x.s.a}–${x.s.b - 1}${x.k === last ? " (head + loss)" : x.k === 0 ? " (embedding)" : ""}</div>` +
-      `<div class="ax-now">${nowTxt}</div>` +
-      `<div class="ax-st"><span>forward<b>${x.fdone.size}/${N}</b></span><span>backward<b>${x.bdone.size}/${N}</b></span>` +
-      (x.k === last ? `<span>per micro-batch<b>${ms(x.al)}</b></span>` : `<span>forward / mb<b>${ms(x.af)}</b></span><span>backward / mb<b>${ms(x.ab)}</b></span>`) +
-      `<span>busy<b>${now > 0 ? Math.min(100, 100 * x.busy / now).toFixed(0) : 0}%</b></span></div>` +
-      `<div class="ax-mbs">${dots}</div></div>` + link;
-  }).join("");
-  // timeline (Gantt): one row per stage
-  const svg = $("#ap-gantt"); clear(svg);
-  const W = svg.clientWidth || 900, m = { l: 74, r: 12, t: 6, b: 24 }, rowH = 26, H = m.t + m.b + rowH * S.length;
-  svg.setAttribute("height", H);
-  const T1 = Math.max(now, 1), X = (t) => m.l + (W - m.l - m.r) * t / T1;
-  const ink = css("--text-secondary"), grid = css("--grid");
-  const col = { F: css("--s1"), L: css("--s3"), B: css("--s2"), A: css("--s4") };
-  const nt = Math.max(2, Math.floor((W - m.l) / 90)), step = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300].find((v) => T1 / v <= nt) || 600;
-  for (let t = 0; t <= T1; t += step) {
-    el("line", { x1: X(t), x2: X(t), y1: m.t, y2: H - m.b, stroke: grid }, svg);
-    el("text", { x: X(t), y: H - 8, fill: ink, "font-size": 11, "text-anchor": "middle" }, svg).textContent = `${t}s`;
-  }
-  S.forEach((s, k) => el("text", { x: 4, y: m.t + rowH * k + rowH / 2 + 4, fill: ink, "font-size": 12 }, svg).textContent = `Stage ${k + 1}`);
-  for (const bl of Object.values(exec).flat()) {
-    if (bl.queued) continue;
-    const x = X(bl.x), w = Math.max(1.5, X(bl.b) - x - 1), y = m.t + rowH * bl.k + (bl.kind === "B" ? rowH / 2 : 3);
-    const h = bl.kind === "B" || bl.kind === "F" ? rowH / 2 - 3 : rowH - 6;
-    const r = el("rect", { x, y, width: w, height: h, rx: 2, fill: col[bl.kind] || ink, opacity: bl.open ? 0.6 : 1 }, svg);
-    const wait = bl.x - bl.a;
-    r.addEventListener("mousemove", (ev) => showTip(`stage ${bl.k + 1} · <b>${name[bl.kind]}</b>${bl.mb >= 0 ? ` · micro-batch ${bl.mb}` : ""}<br>computes ${bl.x.toFixed(2)} s → ${bl.open ? "now" : bl.b.toFixed(2) + " s"} · <b>${ms(bl.b - bl.x)}</b>${wait > 0.005 ? `<br>waited ${ms(wait)} in the stage's queue` : ""}<br><span class="muted">includes the transfer of activations / gradients</span>`, ev));
-    r.addEventListener("mouseleave", hideTip);
-  }
-  if (live) el("line", { x1: X(now), x2: X(now), y1: m.t, y2: H - m.b, stroke: css("--text-primary"), "stroke-dasharray": "3 3" }, svg);
-}
-protoTick();
-fetch("api/axiom/config", { cache: "no-store" }).then((r) => r.json()).then((r) => cfgSavedLine(r.saved)).catch(() => {});
+protoTick(); keyCheck(); setInterval(keyCheck, 60000);
+fetch("api/axiom/config", { cache: "no-store" }).then((r) => r.json()).then((r) => cfgBadge(r.saved)).catch(() => {});
 route();
 
 </script>
